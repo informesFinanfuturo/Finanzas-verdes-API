@@ -2,6 +2,7 @@
 const jwt = require('jsonwebtoken');
 const pool = require('../db');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const { lockAdministratorChanges, assertKeepsLastAdministrator } = require('../services/adminPolicy');
 
 // GET /api/user
@@ -466,10 +467,10 @@ async function createUser(req, res) {
     await client.query('BEGIN');
 
     // 1️⃣ Validaciones
-    if (!documento || !nombre_usuario || !email || !password || !id_rol) {
+    if (!documento || !nombre_usuario || !email || !id_rol) {
       await client.query('ROLLBACK');
       return res.status(400).json({
-        error: 'documento, nombre_usuario, email, password e id_rol son obligatorios',
+        error: 'documento, nombre_usuario, email e id_rol son obligatorios',
       });
     }
 
@@ -503,17 +504,23 @@ async function createUser(req, res) {
     }
 
     // 3️⃣ Hash
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hasExplicitPassword = typeof password === 'string' && password.trim().length > 0;
+    const plainPassword = hasExplicitPassword
+      ? password.trim()
+      : crypto.randomBytes(24).toString('base64url');
+    const mustChangePassword = !hasExplicitPassword;
+    const hashedPassword = await bcrypt.hash(plainPassword, 12);
 
-    // 4️⃣ Crear usuario
+    // 4. Crear usuario
     const userResult = await client.query(
       `
       INSERT INTO usuario (
         documento, nombre_usuario, email, telefono,
         password_hash, id_rol, estado,
+        must_change_password, password_changed_at,
         created_at, updated_at, created_by, updated_by
       )
-      VALUES ($1,$2,$3,$4,$5,$6,'activo',NOW(),NULL,$7,NULL)
+      VALUES ($1,$2,$3,$4,$5,$6,'activo',$7,NULL,NOW(),NULL,$8,NULL)
       RETURNING id_usuario
       `,
       [
@@ -523,6 +530,7 @@ async function createUser(req, res) {
         telefono ?? null,
         hashedPassword,
         id_rol,
+        mustChangePassword,
         created_by
       ]
     );
@@ -619,7 +627,8 @@ async function createUser(req, res) {
     return res.status(201).json({
       message: 'Usuario creado correctamente',
       id_usuario: idUsuario,
-      rol
+      rol,
+      ...(mustChangePassword ? { temporary_password: plainPassword } : {}),
     });
 
   } catch (err) {
