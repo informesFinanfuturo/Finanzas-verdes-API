@@ -7,6 +7,8 @@ const leer=requirePermissions(['Obtener diagnósticos']);
 const modificar=requirePermissions(['Generar diagnóstico']);
 router.get('/procesos/:idProceso/negociacion',leer,c.consultar);
 router.get('/procesos/:idProceso/negociacion/diagnostico',leer,c.diagnosticoOrigen);
+router.get('/procesos/:idProceso/negociacion/catalogo-adicional',leer,c.catalogoAdicional);
+router.post('/procesos/:idProceso/negociacion/adicionales/evaluar',modificar,c.revisarAdicionales);
 router.post('/procesos/:idProceso/negociacion/propuesta',modificar,c.prepararPropuesta);
 router.post('/procesos/:idProceso/negociacion/volver-propuesta',modificar,c.volverAPropuesta);
 router.get('/procesos/:idProceso/negociacion/propuestas/:idPropuesta/vista-previa',leer,c.vistaPreviaPdf);

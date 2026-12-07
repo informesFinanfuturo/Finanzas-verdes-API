@@ -1,4 +1,3 @@
-
 'use strict';
 
 function id(v) {
@@ -123,9 +122,10 @@ function crearDetalle(lineas, {
   id_proceso,
   id_diagnostico,
   nombre_mipyme,
-  observacion
+  observacion,
+  permitirVacio = false
 } = {}) {
-  if (!Array.isArray(lineas) || !lineas.length || lineas.length > 100) {
+  if (!Array.isArray(lineas) || (!lineas.length && !permitirVacio) || lineas.length > 100) {
     throw new Error('Seleccion de productos vacia o demasiado grande');
   }
 
@@ -166,7 +166,10 @@ function crearDetalle(lineas, {
       id_evaluacion: id(l.id_evaluacion),
       ahorro_estimado_anual: l.ahorro_estimado_anual ?? null,
       unidad_ahorro: texto(l.unidad_ahorro, 40),
-      version_regla: texto(l.version_regla, 100)
+      version_regla: texto(l.version_regla, 100),
+      ...(l.referencia_evaluacion ? {referencia_evaluacion:l.referencia_evaluacion,
+        cantidad_existente:l.cantidad_existente, cantidad_evaluada:l.cantidad_evaluada,
+        evaluacion_v3:l.evaluacion_v3, metricas:l.metricas,ra07:l.ra07} : {})
     });
   }
 

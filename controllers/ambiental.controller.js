@@ -1,9 +1,9 @@
-
 'use strict';
 
 const pool = require('../db');
 const { accesoMipyme } = require('../services/accesoMipyme');
 const { validarJustificaciones } = require('../services/fveJustificacionesAmbientales');
+const { esV3, verificarCatalogo, enriquecerPreguntas, calificarV3 } = require('../services/fveMadurezAmbientalV3');
 
 const numero = x => {
   const n = Number(x);
@@ -47,7 +47,7 @@ async function obtenerFormulario(req, res) {
     return res.json({
       formulario: {
         ...version.rows[0],
-        preguntas: preguntas.rows
+        preguntas: esV3(version.rows[0].codigo) ? enriquecerPreguntas(preguntas.rows) : preguntas.rows
       }
     });
 
@@ -198,13 +198,20 @@ async function validarDatos(db, datos, version) {
   }
 
   const r = await db.query(`
-    SELECT numero, tipo, opciones, opcional
+    SELECT numero, bloque, texto, tipo, opciones, opcional
     FROM public.fve_pregunta_ambiental
     WHERE codigo_formulario = $1
   `, [version]);
 
-  if (r.rowCount !== 16) {
+  if (esV3(version)) {
+    verificarCatalogo(r.rows);
+  } else if (r.rowCount !== 16) {
     throw new Error('Formulario ambiental incompleto');
+  }
+
+  if ((esV3(version) && datos.version_formulario !== version) ||
+      (datos.version_formulario != null && datos.version_formulario !== version)) {
+    throw new Error('El formulario cambio. Abra nuevamente la evaluacion antes de guardar.');
   }
 
   const preguntas = new Map(
@@ -297,6 +304,16 @@ async function validarDatos(db, datos, version) {
   }
 
   
+  // V3 no acepta puntajes definidos por el cliente: siempre se recalculan.
+  if (esV3(version)) {
+    const resultado = calificarV3(datos.respuestas, datos.finalizar);
+    return {
+      ...resultado,
+      justificaciones: validarJustificaciones(datos.justificaciones_bloques),
+      observacion: datos.observacion_general ?? ''
+    };
+  }
+
   // Las respuestas pueden estar incompletas en borrador.
   // Solo se exigen las obligatorias al finalizar.
   if (datos.finalizar) {
@@ -371,6 +388,7 @@ async function validarDatos(db, datos, version) {
       ) / 4
     : null;  return {
     indice,
+    puntajes: datos.puntajes,
     justificaciones: validarJustificaciones(datos.justificaciones_bloques),
     observacion: datos.observacion_general ?? ''
   };
@@ -499,7 +517,7 @@ async function guardarEvaluacion(req, res) {
     }
 
     const parametros = [
-      json(datos.respuestas),      json(datos.puntajes),
+      json(datos.respuestas),      json(validacion.puntajes),
       validacion.observacion,
       validacion.indice,
       datos.finalizar,

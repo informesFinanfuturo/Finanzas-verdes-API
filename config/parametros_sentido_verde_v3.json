@@ -1,0 +1,90 @@
+{
+  "umbral_ahorro": 0.15,
+  "incertidumbre": {
+    "alta": 0,
+    "fichas_ambos": 0.1,
+    "supuesto_o_default": 0.3
+  },
+  "dias_operacion": {
+    "restaurante_cafeteria": 300,
+    "alojamiento": 365
+  },
+  "control_doble_conteo": 0.6,
+  "factor_emision_kgco2e_kwh": 0.22,
+  "uso": {
+    "NEVERAS_REFRIGERACION": {
+      "horas_dia": 24
+    },
+    "AIRES_ACONDICIONADOS": {
+      "horas_dia": 8,
+      "horas_dia_la_dorada": 10
+    },
+    "LUMINARIAS": {
+      "horario_declarado_preferente": true,
+      "horas_dia": 12
+    },
+    "HORNOS": {
+      "horas_dia": 4
+    },
+    "LAVADORAS": {
+      "ciclos_semana": 14
+    },
+    "SECADORAS": {
+      "ciclos_semana": 14
+    },
+    "CALENTADORES_AGUA": {
+      "horas_equivalentes_dia": 3
+    },
+    "TELEVISORES": {
+      "horas_dia_restaurante": 8,
+      "horas_dia_por_habitacion": 4
+    },
+    "MICROONDAS_VITRINAS": {
+      "horas_dia_microondas": 1,
+      "vitrina_horario_declarado": true
+    },
+    "EXTRACTORES": {
+      "horas_dia": 8
+    },
+    "VENTILADORES": {
+      "horas_dia": 8
+    },
+    "BATIDORAS_MOLINOS": {
+      "horas_dia": 2
+    },
+    "SANITARIOS": {
+      "descargas_dia_restaurante_por_aparato": 40,
+      "descargas_dia_por_habitacion_ocupada": 8
+    },
+    "GRIFERIA": {
+      "minutos_dia_cocina": 60,
+      "minutos_dia_lavamanos": 20
+    },
+    "REDUCTORES_CAUDAL": {
+      "minutos_dia_cocina": 60,
+      "minutos_dia_lavamanos": 20
+    },
+    "LAVAVAJILLAS_INDUSTRIAL": {
+      "ciclos_dia": 10
+    }
+  },
+  "referencias": {
+    "nevera_factor_5_a_10": 1.3,
+    "nevera_factor_mas_10": 1.6,
+    "factor_equipo_nuevo": 1.3,
+    "factor_equipo_nuevo_aplica": [
+      "HORNOS",
+      "LAVADORAS",
+      "SECADORAS",
+      "LAVAVAJILLAS_INDUSTRIAL"
+    ],
+    "sanitario_l_descarga": 12,
+    "grifo_sin_aireador_l_min": 12,
+    "luminaria_w": {
+      "incandescente": 60,
+      "halogena": 50,
+      "fluorescente_compacta": 20,
+      "tubo_t8_con_balasto": 40
+    }
+  }
+}

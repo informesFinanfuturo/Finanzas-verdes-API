@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');
+const {enriquecerHistorial}=require('../services/fveHistorialNegociacion');
+const fecha='2026-11-30T15:01:41.394Z';
+const p=[{id_propuesta:'103',numero_version:3},{id_propuesta:'101',numero_version:1}];
+const d=[{id_decision:'21',id_propuesta:'103',decision:'suspendido',observacion:'Necesita revisar recursos',created_by:6,created_at:fecha},{id_decision:'22',id_propuesta:'103',decision:'interesado',observacion:'',created_by:6,created_at:'2026-11-30T15:02:48.729Z'},{id_decision:'23',id_propuesta:'101',decision:'suspendido',observacion:'Motivo otra propuesta',created_by:6,created_at:fecha}];
+const e={id_evento:'61',accion:'DECISION_CLIENTE',detalle:{id_propuesta:103,decision:'suspendido'},created_by:6,created_at:fecha};
+test('historial anterior vincula motivo por propuesta, actor y fecha, sin modificar originales',()=>{const copia=structuredClone({e,d,p});const r=enriquecerHistorial([e],d,p)[0];assert.equal(r.numero_version_historial,3);assert.equal(r.decision_historial.observacion,'Necesita revisar recursos');assert.deepEqual({e,d,p},copia);});
+test('historial nuevo vincula id explícito incluso con varias decisiones similares',()=>{const duplicado={...d[0],id_decision:'24',observacion:'Otro motivo'};const r=enriquecerHistorial([{...e,detalle:{...e.detalle,id_decision:'21'}}],[...d,duplicado],p)[0];assert.equal(r.decision_historial.id_decision,'21');});
+test('historial ambiguo, inexistente o de otra versión no atribuye un motivo',()=>{for(const [evt,ds] of [[e,[...d,{...d[0],id_decision:'25'}]],[{...e,detalle:{...e.detalle,id_decision:'23'}},d],[{...e,created_by:7},d],[{...e,created_at:null},d]])assert.equal(enriquecerHistorial([evt],ds,p)[0].decision_historial.observacion,null);});
+test('reanudar muestra versión y otros eventos se conservan',()=>{const r={...e,accion:'NEGOCIACION_REANUDADA'};const sim={...e,accion:'SIMULACION_LINIX_VIABILIDAD'};const res=enriquecerHistorial([r,sim],d,p);assert.equal(res[0].numero_version_historial,3);assert.deepEqual(res[1],sim);});

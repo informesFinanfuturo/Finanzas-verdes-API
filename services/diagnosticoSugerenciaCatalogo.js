@@ -32,19 +32,23 @@ const modelos = texto => new Set((normalizar(texto).match(/\b(?=[a-z0-9-]{6,}\b)
 // (el problema suele nombrar el equipo actual, no la alternativa).
 function resolverSugerencia({diagnostico, idActivo, alternativas}) {
   const activos=Array.isArray(diagnostico?.metricas?.activos)?diagnostico.metricas.activos:[];
-  const activo=activos.find(a=>valorId(a?.id_activo)===valorId(idActivo));
+  const original=activos.find(a=>valorId(a?.id_activo)===valorId(idActivo));
+  const activo=original?.metricas_ia_original?{...original,metricas:original.metricas_ia_original}:original;
   if(!activo || !Array.isArray(alternativas) || !alternativas.length) return null;
   const posibles = alternativas.filter(p=>valorId(p?.id_item));
   const evidencia=Array.isArray(diagnostico?.metricas?.evidencia_catalogo)
     ? diagnostico.metricas.evidencia_catalogo : [];
   const nombreActivo=normalizar(activo?.nombre_activo);
   const candidatas=evidencia.filter(e=>e && typeof e==='object'
-    && normalizar(e.activo_relacionado)===nombreActivo);
+    && (e.id_activo != null ? valorId(e.id_activo)===valorId(idActivo) : normalizar(e.activo_relacionado)===nombreActivo));
   let hallazgo=null, origen='';
   for(const e of candidatas) {
+    if(e.id_activo!=null && normalizar(e.activo_relacionado) && normalizar(e.activo_relacionado)!==nombreActivo) return null;
     const url=canonUrl(e.url);
-    let coincidencias=url ? posibles.filter(p=>canonUrl(p.url_origen)===url) : [];
-    if(coincidencias.length!==1) {
+    const tieneId=e.id_item != null;
+    let coincidencias=tieneId ? posibles.filter(p=>valorId(p.id_item)===valorId(e.id_item)) : url ? posibles.filter(p=>canonUrl(p.url_origen)===url) : [];
+    if(tieneId && (coincidencias.length!==1 || (url && canonUrl(coincidencias[0].url_origen)!==url) || (normalizar(e.producto) && normalizar(e.producto)!==normalizar(coincidencias[0].nombre)))) return null;
+    if(!tieneId && coincidencias.length!==1) {
       const nom=normalizar(e.producto);
       coincidencias=nom ? posibles.filter(p=>normalizar(p.nombre)===nom) : [];
     }
@@ -56,6 +60,7 @@ function resolverSugerencia({diagnostico, idActivo, alternativas}) {
     hallazgo=elegido;
     origen='evidencia_catalogo';
   }
+  if(!hallazgo && candidatas.some(e=>e.id_item!=null || e.id_activo!=null)) return null;
   if(!hallazgo) {
     // Diagnosticos anteriores: evidencia_catalogo nunca se persistio. Recuperacion
     // segura SOLO con modelo singular en beneficios + precio exacto + catalogo activo.

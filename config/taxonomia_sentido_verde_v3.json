@@ -1,0 +1,146 @@
+[
+  {
+    "codigo": "NEVERAS_REFRIGERACION",
+    "nombre": "Neveras y refrigeración",
+    "categoria": "Energía",
+    "subsector": "Ambos",
+    "criterio": "RETIQ clase A: ahorro relativo ≥ 67% (doméstica) o IER ≤ 40% (comercial cerrada). Refrigeración comercial abierta: Regla B.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, volumen; años aprox. del equipo actual. Uso: no se pregunta (24 h)"
+  },
+  {
+    "codigo": "AIRES_ACONDICIONADOS",
+    "nombre": "Aires acondicionados",
+    "categoria": "Energía",
+    "subsector": "Ambos",
+    "criterio": "Tecnología inverter o RETIQ clase A (CSPF ≥ 5,50). Multisplit, VRF y portátiles: por ficha técnica.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, capacidad (BTU/h). Uso: horas al día que se prende"
+  },
+  {
+    "codigo": "LUMINARIAS",
+    "nombre": "Luminarias",
+    "categoria": "Energía",
+    "subsector": "Ambos",
+    "criterio": "LED, en reemplazo de incandescente, halógena o fluorescente (RETILAP).",
+    "indicador": "kWh/año",
+    "dato_fuente": "Tecnología y potencia (W) actual y nueva; cantidad. Uso: horario de atención del local"
+  },
+  {
+    "codigo": "HORNOS",
+    "nombre": "Hornos eléctricos",
+    "categoria": "Energía",
+    "subsector": "Restaurantes/Cafeterías",
+    "criterio": "RETIQ clase A (índice de eficiencia de cavidad < 82) en cavidades de hasta 120 L. Más de 120 L o sin etiqueta: Regla B.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, volumen. Uso: horas al día que se prende"
+  },
+  {
+    "codigo": "LAVADORAS",
+    "nombre": "Lavadoras",
+    "categoria": "Energía",
+    "subsector": "Alojamiento",
+    "criterio": "RETIQ clase A (factor de energía ≥ 150 L/kWh por ciclo, automáticas), hasta 25 kg. Más de 25 kg: Regla B.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, capacidad. Uso: lavadas por semana"
+  },
+  {
+    "codigo": "SECADORAS",
+    "nombre": "Secadoras",
+    "categoria": "Energía",
+    "subsector": "Alojamiento",
+    "criterio": "Regla B. Preferir bomba de calor o control por sensor de humedad.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, capacidad. Uso: secadas por semana"
+  },
+  {
+    "codigo": "CALENTADORES_AGUA",
+    "nombre": "Calentadores de agua",
+    "categoria": "Energía",
+    "subsector": "Alojamiento",
+    "criterio": "Regla B. Bomba de calor, solar térmico con respaldo eléctrico o calentador eléctrico de paso, en reemplazo de resistencia de acumulación. Equipo actual y nuevo eléctricos.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Tecnología actual y nueva; capacidad. Uso: no se pregunta (valor por defecto)"
+  },
+  {
+    "codigo": "TELEVISORES",
+    "nombre": "Televisores",
+    "categoria": "Energía",
+    "subsector": "Ambos",
+    "criterio": "Regla B hasta que la etiqueta RETIQ sea obligatoria (26 de junio de 2027); desde entonces, RETIQ clase A.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, tamaño. Uso: horas al día encendido"
+  },
+  {
+    "codigo": "MICROONDAS_VITRINAS",
+    "nombre": "Microondas y vitrinas calientes",
+    "categoria": "Energía",
+    "subsector": "Restaurantes/Cafeterías",
+    "criterio": "Regla B. Vitrinas: con termostato y vidrio doble o aislamiento.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Marca, modelo, potencia. Uso: horas al día (vitrinas: horario de atención)"
+  },
+  {
+    "codigo": "EXTRACTORES",
+    "nombre": "Extractores",
+    "categoria": "Energía",
+    "subsector": "Restaurantes/Cafeterías",
+    "criterio": "Regla A.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Potencia (W) actual y nueva. Uso: horas al día"
+  },
+  {
+    "codigo": "VENTILADORES",
+    "nombre": "Ventiladores",
+    "categoria": "Energía",
+    "subsector": "Ambos",
+    "criterio": "Regla A.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Potencia (W) actual y nueva. Uso: horas al día"
+  },
+  {
+    "codigo": "BATIDORAS_MOLINOS",
+    "nombre": "Batidoras y molinos",
+    "categoria": "Energía",
+    "subsector": "Restaurantes/Cafeterías",
+    "criterio": "Regla A. Equipos a 220 V, frecuentes en panaderías.",
+    "indicador": "kWh/año",
+    "dato_fuente": "Potencia (W), capacidad (L o kg). Uso: horas al día"
+  },
+  {
+    "codigo": "SANITARIOS",
+    "nombre": "Sanitarios",
+    "categoria": "Agua",
+    "subsector": "Ambos",
+    "criterio": "Consumo efectivo ponderado ≤ 4,8 L/descarga: 0,25 × litros de sólidos + 0,75 × litros de líquidos (sección 6.3).",
+    "indicador": "m³/año",
+    "dato_fuente": "Litros por descarga del actual y del nuevo. Uso: no se pregunta (valor por defecto)"
+  },
+  {
+    "codigo": "GRIFERIA",
+    "nombre": "Grifería",
+    "categoria": "Agua",
+    "subsector": "Ambos",
+    "criterio": "Caudal ≤ 6 L/min.",
+    "indicador": "m³/año",
+    "dato_fuente": "Tipo de grifería; caudal de ficha. Uso: no se pregunta (valor por defecto)"
+  },
+  {
+    "codigo": "REDUCTORES_CAUDAL",
+    "nombre": "Reductores de caudal",
+    "categoria": "Agua",
+    "subsector": "Ambos",
+    "criterio": "Caudal resultante ≤ 6 L/min en lavamanos y lavaplatos y ≤ 9 L/min en duchas, según ficha del dispositivo o aforo.",
+    "indicador": "m³/año",
+    "dato_fuente": "Dispositivo instalado; caudal antes y después. Uso: no se pregunta (valor por defecto)"
+  },
+  {
+    "codigo": "LAVAVAJILLAS_INDUSTRIAL",
+    "nombre": "Lavavajillas industrial",
+    "categoria": "Agua",
+    "subsector": "Restaurantes/Cafeterías",
+    "criterio": "Reducción ≥ 15% en litros por ciclo frente al equipo reemplazado, según ficha técnica (sin clase RETIQ).",
+    "indicador": "m³/año y kWh/año",
+    "dato_fuente": "Marca, modelo; litros y kWh por ciclo. Uso: lavadas por día"
+  }
+]

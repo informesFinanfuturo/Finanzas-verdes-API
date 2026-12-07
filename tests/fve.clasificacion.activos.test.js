@@ -10,7 +10,7 @@ const cases = [
   ['Neveras', 'Nevera piso 2', 'NEVERAS_REFRIGERACION'],
   ['Refrigeración', 'Congelador', 'NEVERAS_REFRIGERACION'],
   ['Hornos', 'Horno eléctrico', 'HORNOS'],
-  ['Hornos', 'Microondas', null],
+  ['Hornos', 'Microondas', 'MICROONDAS_VITRINAS'],
   ['Iluminación', 'Lámpara 1', 'LUMINARIAS'],
   ['Lavadoras', 'Lavadora', 'LAVADORAS'],
   ['Sanitarios', 'Baño principal', 'SANITARIOS'],
@@ -18,9 +18,18 @@ const cases = [
   ['Grifos', 'Llave con reductor de caudal', 'REDUCTORES_CAUDAL'],
   ['Reductores de caudal', 'Aireador', 'REDUCTORES_CAUDAL'],
   ['Climatización', 'Aire acondicionado emilio', 'AIRES_ACONDICIONADOS'],
-  ['Climatización', 'Ventilador', null],
-  ['Televisores', 'Pantalla', null],
+  ['Climatización', 'Ventilador', 'VENTILADORES'],
+  ['Televisores', 'Pantalla', 'TELEVISORES'],
   ['Otro', 'Motor', null],
+  ['Hornos','Horno a gas',null],
+  ['Secadoras','Secadora','SECADORAS'],
+  ['Calentadores de agua','Calentador','CALENTADORES_AGUA'],
+  ['Vitrinas','Vitrina caliente','MICROONDAS_VITRINAS'],
+  ['Vitrinas','Vitrina refrigerada','NEVERAS_REFRIGERACION'],
+  ['Vitrinas','Vitrina',null],
+  ['Extractores','Extractor','EXTRACTORES'],
+  ['Batidoras y molinos','Molino','BATIDORAS_MOLINOS'],
+  ['Lava vajillas','Industrial','LAVAVAJILLAS_INDUSTRIAL'],
 ];
 for (const [tipo, nombre, codigo] of cases) {
   test(`clasifica ${tipo}: ${nombre}`, () => assert.equal(clasificarActivo(tipo, nombre), codigo));
@@ -67,7 +76,7 @@ test('consulta de reemplazo devuelve faltantes sin editar registros', async () =
 test('clasificacion sin categoria no obliga ni asigna categoria falsa', async () => {
   const res = { status(c){ this.code=c; return this; }, json(v){ this.data=v; return this; } };
   const pool = { query: async () => { throw Error('No debio consultar BD'); } };
-  await createInventarioHandlers(pool).clasificar({user:{id_usuario:1},query:{tipo:'Televisores',nombre:'TV'}},res);
+  await createInventarioHandlers(pool).clasificar({user:{id_usuario:1},query:{tipo:'Otro',nombre:'Licuadora'}},res);
   assert.equal(res.data.ficha.codigo_taxonomia, null);
   assert.equal(res.data.ficha.campos_existentes.length, 0);
 });

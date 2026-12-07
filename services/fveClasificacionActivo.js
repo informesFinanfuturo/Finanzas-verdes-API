@@ -1,4 +1,5 @@
 'use strict';
+const {nombreCategoria} = require('./fveCategoriasSV3');
 
 // La clasificacion del activo existente es deterministica; una sugerencia de IA no la altera.
 function normalizar(texto) {
@@ -11,8 +12,12 @@ const FICHAS = Object.freeze({
     ['anio_equipo_anterior', 'Año del equipo', 'entero', true],
     ['consumo_actual_kwh_mes', 'Consumo actual (kWh/mes)', 'numero', true],
     ['capacidad_actual_l', 'Capacidad actual (litros)', 'numero', false],
+    ['tipo_refrigeracion', 'Tipo de refrigeración (doméstica, comercial cerrada o abierta)', 'texto', false],
+    ['refrigerante_actual', 'Refrigerante actual', 'texto', false],
   ],
   AIRES_ACONDICIONADOS: [
+    ['capacidad_actual_btu_h', 'Capacidad actual (BTU/h)', 'numero', false],
+    ['tecnologia_anterior', 'Tecnología actual (On/Off, inverter u otra)', 'texto', false],
     ['potencia_anterior_w', 'Potencia actual (W)', 'numero', true],
     ['horas_dia', 'Horas de uso al día', 'numero', true],
     ['dias_anio', 'Días de uso al año', 'entero', true],
@@ -24,47 +29,123 @@ const FICHAS = Object.freeze({
     ['dias_anio', 'Días de uso al año', 'entero', true],
   ],
   LAVADORAS: [
+    ['capacidad_actual_kg', 'Capacidad actual (kg)', 'numero', false],
     ['consumo_actual_kwh_ciclo', 'Consumo actual (kWh/ciclo)', 'numero', true],
     ['ciclos_semana', 'Ciclos por semana', 'numero', true],
   ],
   HORNOS: [
+    ['capacidad_actual_l', 'Volumen de la cavidad (litros)', 'numero', false],
+    ['potencia_anterior_w', 'Potencia actual (W)', 'numero', false],
     ['energia_anterior', 'Fuente de energía actual', 'texto', true],
     ['consumo_actual_kwh_mes', 'Consumo actual (kWh/mes), si es eléctrico', 'numero', false],
     ['horas_dia', 'Horas de uso al día', 'numero', true],
   ],
   SANITARIOS: [
+    ['descarga_solidos_actual_l', 'Litros por descarga de sólidos', 'numero', false],
+    ['descarga_liquidos_actual_l', 'Litros por descarga de líquidos', 'numero', false],
     ['descarga_anterior_l', 'Litros por descarga actual', 'numero', true],
     ['descargas_dia', 'Descargas por día', 'numero', false],
   ],
   GRIFERIA: [
+    ['tipo_punto_agua', 'Punto de agua (cocina, lavamanos o ducha)', 'texto', false],
     ['caudal_anterior_l_min', 'Caudal actual (L/min)', 'numero', true],
     ['minutos_dia', 'Minutos de uso al día', 'numero', true],
   ],
   REDUCTORES_CAUDAL: [
+    ['tipo_punto_agua', 'Punto de agua (cocina, lavamanos o ducha)', 'texto', false],
     ['caudal_anterior_l_min', 'Caudal actual (L/min)', 'numero', true],
     ['minutos_dia', 'Minutos de uso al día', 'numero', true],
+  ],
+  SECADORAS: [
+    ['capacidad_actual_kg', 'Capacidad actual (kg)', 'numero', false],
+    ['consumo_actual_kwh_ciclo', 'Consumo actual (kWh/ciclo)', 'numero', false],
+    ['ciclos_semana', 'Ciclos por semana', 'numero', false],
+    ['tecnologia_anterior', 'Tecnología actual', 'texto', false],
+  ],
+  CALENTADORES_AGUA: [
+    ['tecnologia_anterior', 'Tecnología actual', 'texto', false],
+    ['energia_anterior', 'Fuente de energía actual', 'texto', false],
+    ['capacidad_actual_l', 'Capacidad actual (litros)', 'numero', false],
+    ['potencia_anterior_w', 'Potencia nominal actual (W)', 'numero', false],
+    ['horas_dia', 'Horas equivalentes a plena potencia al día', 'numero', false],
+  ],
+  TELEVISORES: [
+    ['tamano_actual_pulgadas', 'Tamaño de pantalla (pulgadas)', 'numero', false],
+    ['potencia_anterior_w', 'Potencia nominal actual (W)', 'numero', false],
+    ['consumo_actual_kwh_mes', 'Consumo actual (kWh/mes)', 'numero', false],
+    ['horas_dia', 'Horas de uso al día', 'numero', false],
+  ],
+  MICROONDAS_VITRINAS: [
+    ['subtipo_equipo', 'Subtipo (microondas o vitrina caliente)', 'texto', false],
+    ['potencia_anterior_w', 'Potencia nominal actual (W)', 'numero', false],
+    ['horas_dia', 'Horas de uso al día', 'numero', false],
+    ['consumo_actual_kwh_mes', 'Consumo actual (kWh/mes)', 'numero', false],
+  ],
+  EXTRACTORES: [
+    ['potencia_anterior_w', 'Potencia nominal actual (W)', 'numero', false],
+    ['horas_dia', 'Horas de uso al día', 'numero', false],
+    ['tecnologia_motor_actual', 'Tecnología del motor actual', 'texto', false],
+    ['caudal_aire_actual_m3_h', 'Caudal de aire (m³/h)', 'numero', false],
+  ],
+  VENTILADORES: [
+    ['potencia_anterior_w', 'Potencia nominal actual (W)', 'numero', false],
+    ['horas_dia', 'Horas de uso al día', 'numero', false],
+    ['tecnologia_motor_actual', 'Tecnología del motor actual', 'texto', false],
+    ['caudal_aire_actual_m3_h', 'Caudal de aire (m³/h)', 'numero', false],
+  ],
+  BATIDORAS_MOLINOS: [
+    ['potencia_anterior_w', 'Potencia nominal actual (W)', 'numero', false],
+    ['capacidad_actual_l', 'Capacidad actual (litros), si aplica', 'numero', false],
+    ['capacidad_actual_kg', 'Capacidad actual (kg), si aplica', 'numero', false],
+    ['horas_dia', 'Horas de uso al día', 'numero', false],
+    ['tecnologia_motor_actual', 'Tecnología del motor actual', 'texto', false],
+    ['subtipo_equipo', 'Subtipo (batidora o molino)', 'texto', false],
+  ],
+  LAVAVAJILLAS_INDUSTRIAL: [
+    ['consumo_actual_l_ciclo', 'Consumo actual (L/ciclo)', 'numero', false],
+    ['consumo_actual_kwh_ciclo', 'Consumo actual (kWh/ciclo)', 'numero', false],
+    ['ciclos_dia', 'Ciclos por día', 'numero', false],
+    ['ciclos_semana', 'Ciclos por semana, si está disponible', 'numero', false],
   ],
 });
 
 function clasificarActivo(tipo, nombre) {
   const t = normalizar(tipo);
   const n = normalizar(nombre);
-  if (t === 'neveras' || t === 'refrigeracion') return 'NEVERAS_REFRIGERACION';
-  if (t === 'hornos') return /microondas/.test(n) ? null : 'HORNOS';
-  if (t === 'iluminacion' || t === 'luminarias') return 'LUMINARIAS';
+  if (['neveras','refrigeracion','neveras y refrigeracion'].includes(t)) return 'NEVERAS_REFRIGERACION';
+  if (['hornos','hornos electricos'].includes(t)) {
+    if (/microondas/.test(n)) return 'MICROONDAS_VITRINAS';
+    if (/\bgas\b|\bglp\b/.test(n)) return null;
+    return 'HORNOS';
+  }
+  if (['iluminacion','luminarias'].includes(t)) return 'LUMINARIAS';
   if (t === 'lavadoras') return 'LAVADORAS';
   if (t === 'sanitarios') return 'SANITARIOS';
-  if (t === 'reductores de caudal' || t === 'reductores') return 'REDUCTORES_CAUDAL';
-  if (t === 'grifos' || t === 'griferia') {
-    return /reductor|aireador/.test(n) ? 'REDUCTORES_CAUDAL' : 'GRIFERIA';
-  }
+  if (['reductores de caudal','reductores'].includes(t)) return 'REDUCTORES_CAUDAL';
+  if (['grifos','griferia'].includes(t)) return /reductor|aireador/.test(n) ? 'REDUCTORES_CAUDAL' : 'GRIFERIA';
   if (t === 'climatizacion') {
-    return /\baire\b|acondicionad|minisplit|mini.?split|\bsplit\b|\bvrf\b/i.test(n)
-      ? 'AIRES_ACONDICIONADOS' : null;
+    if (/extractor/.test(n)) return 'EXTRACTORES';
+    if (/ventilador/.test(n)) return 'VENTILADORES';
+    return /\baire\b|acondicionad|minisplit|mini.?split|\bsplit\b|\bvrf\b/.test(n) ? 'AIRES_ACONDICIONADOS' : null;
   }
-  // No inferir desde cualquier nombre de un tipo no compatible.
+  if (t === 'aires acondicionados') return 'AIRES_ACONDICIONADOS';
+  if (t === 'secadoras') return 'SECADORAS';
+  if (t === 'calentadores de agua') return 'CALENTADORES_AGUA';
+  if (t === 'televisores') return 'TELEVISORES';
+  if (['microondas','vitrinas calientes','microondas y vitrinas calientes'].includes(t)) return 'MICROONDAS_VITRINAS';
+  if (t === 'vitrinas') {
+    if (/refriger|enfriad|congelad|\bfria\b/.test(n)) return 'NEVERAS_REFRIGERACION';
+    if (/caliente|termic|calentad/.test(n)) return 'MICROONDAS_VITRINAS';
+    return null;
+  }
+  if (t === 'extractores') return 'EXTRACTORES';
+  if (t === 'ventiladores') return 'VENTILADORES';
+  if (t === 'batidoras y molinos') return /licuadora/.test(n) ? null : 'BATIDORAS_MOLINOS';
+  if (['lava vajillas','lavavajillas industrial','lavavajillas'].includes(t)) return 'LAVAVAJILLAS_INDUSTRIAL';
   return null;
 }
+
+function tipoOficial(tipo,nombre) { return nombreCategoria(clasificarActivo(tipo,nombre)); }
 
 function camposExistentes(codigo) {
   return (FICHAS[codigo] || []).map(([codigo, etiqueta, tipo, requerido]) =>
@@ -148,4 +229,4 @@ function sugerenciasIAConfirmablesDesdeDatos(datos, campos) {
   }
   return resultado;
 }
-module.exports = { FICHAS, clasificarActivo, camposExistentes, sugerenciasDesdeDatos, sugerenciasIAConfirmablesDesdeDatos, validarDatosExistentes };
+module.exports = { FICHAS, clasificarActivo, tipoOficial, camposExistentes, sugerenciasDesdeDatos, sugerenciasIAConfirmablesDesdeDatos, validarDatosExistentes };

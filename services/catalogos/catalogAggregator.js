@@ -1,20 +1,4 @@
-const {
-  extractCatalogLaPipa
-} = require('./laPipaCrawler');
-
-async function extractAllCatalogs() {
-
-  const laPipa =
-    await extractCatalogLaPipa();
-
-  return [
-
-    ...laPipa,
-
-  ];
-
-}
-
-module.exports = {
-  extractAllCatalogs,
-};
+'use strict';
+// Legacy path previously queried only La Pipa. Keep it disabled.
+async function extractAllCatalogs(){throw Error('Crawler de La Pipa pausado; utilice el sincronizador de catalogo vigente.');}
+module.exports={extractAllCatalogs};

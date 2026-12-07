@@ -12,27 +12,11 @@ const categorias = [
   },
   {
     nombre: 'Grifos',
-    url: 'https://comercialcaldas.com/categoria-producto/banos/griferia-lavamanos/page/2/',
-  },
-  {
-    nombre: 'Grifos',
     url: 'https://comercialcaldas.com/categoria-producto/banos/griferia-ducha/',
-  },
-  {
-    nombre: 'Grifos',
-    url: 'https://comercialcaldas.com/categoria-producto/banos/griferia-ducha/page/2/',
   },
   {
     nombre: 'Sanitarios',
     url: 'https://comercialcaldas.com/categoria-producto/banos/sanitarios/',
-  },
-  {
-    nombre: 'Sanitarios',
-    url: 'https://comercialcaldas.com/categoria-producto/banos/sanitarios/page/2/',
-  },
-  {
-    nombre: 'Sanitarios',
-    url: 'https://comercialcaldas.com/categoria-producto/banos/orinal/',
   },
 ];
 
@@ -46,113 +30,159 @@ function delay(milliseconds) {
   );
 }
 
-async function gotoWithRetry(
-  page,
-  url,
-  {
-    retries = 3,
-    timeout = 60000,
-  } = {}
-) {
+const dominio = 'https://comercialcaldas.com';
+const maxPaginas = 100;
 
-  if (
-    typeof url !== 'string' ||
-    !url.trim().startsWith('http')
-  ) {
-    throw new TypeError(
-      `URL inválida recibida por el crawler: ${String(url)}`
-    );
+function urlPublica(value, base = dominio) {
+  const url = new URL(value, base);
+  if (url.protocol !== 'https:' ||
+      !['comercialcaldas.com', 'www.comercialcaldas.com'].includes(url.hostname) ||
+      url.username || url.password || url.port) {
+    throw new Error('URL fuera del proveedor: ' + url.hostname);
   }
+  return url;
+}
 
+function productoUrl(value, base = dominio) {
+  try {
+    const url = urlPublica(value, base);
+    if (!/^\/producto\/[^/]+\/?$/.test(url.pathname)) return null;
+    url.search = '';
+    url.hash = '';
+    return url.href;
+  } catch (_) { return null; }
+}
+
+function errorHttp(status, url) {
+  const error = new Error(`HTTP ${status} en ${url}`);
+  error.status = status;
+  return error;
+}
+
+async function gotoWithRetry(page, url, { retries = 3, timeout = 60000 } = {}) {
+  urlPublica(url);
   let lastError;
-
-  for (
-    let attempt = 1;
-    attempt <= retries;
-    attempt++
-  ) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      console.log(
-        `Navegando (${attempt}/${retries}): ${url}`
-      );
-
-      const response =
-        await page.goto(
-          url,
-          {
-            waitUntil:
-              'domcontentloaded',
-            timeout,
-          }
-        );
-
-      if (
-        response &&
-        response.status() >= 400
-      ) {
-        throw new Error(
-          `La página respondió HTTP ${response.status()}`
-        );
-      }
-
-      /*
-       * Pequeña espera para permitir que
-       * WooCommerce termine de pintar el DOM.
-       */
+      console.log(`Navegando (${attempt}/${retries}): ${url}`);
+      const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
+      if (!response) throw new Error(`Sin respuesta HTTP: ${url}`);
+      if (response.status() >= 400) throw errorHttp(response.status(), url);
+      urlPublica(page.url());
       await page.waitForTimeout(1000);
-
       return response;
     } catch (error) {
       lastError = error;
-
-      console.warn(
-        `Intento ${attempt} fallido para ${url}:`,
-        error.message
-      );
-
-      if (attempt < retries) {
-        const waitTime =
-          attempt * 5000;
-
-        console.log(
-          `Esperando ${waitTime / 1000} segundos antes del siguiente intento`
-        );
-
-        await delay(waitTime);
-      }
+      console.warn(`Intento ${attempt} fallido: ${url}: ${error.message}`);
+      if (error.status && error.status < 500 && error.status !== 408) break;
+      if (attempt < retries) await delay(attempt * 5000);
     }
   }
-
   throw lastError;
 }
 
-async function getProductLinksComercialCaldas(
-  context,
-  categoryUrl
-) {
-  const page =
-    await context.newPage();
+function totalWoo(text) {
+  const match = String(text || '').match(/(?:de|of)\s+([\d.,]+)\s+(?:resultados?|results?)/i) ||
+    String(text || '').match(/(?:los|all)\s+([\d.,]+)\s+(?:resultados?|results?)/i);
+  if (match) return Number(match[1].replace(/[.,]/g, ''));
+  if (/un [úu]nico resultado|1 resultado|single result/i.test(text || '')) return 1;
+  return null;
+}
 
+async function linksHtml(context, categoryUrl) {
+  const page = await context.newPage();
+  const visited = new Set();
+  const links = new Set();
+  let current = categoryUrl;
+  let total = null;
+  const basePath = urlPublica(categoryUrl).pathname.replace(/\/$/, '');
   try {
-    await gotoWithRetry(
-      page,
-      categoryUrl
-    );
+    while (current) {
+      const parsed = urlPublica(current);
+      const pathname = parsed.pathname.replace(/\/$/, '');
+      if (pathname !== basePath && !new RegExp('^' + basePath + '/page/[0-9]+$').test(pathname)) {
+        throw new Error(`Paginación fuera de la categoría: ${current}`);
+      }
+      if (visited.has(parsed.href) || visited.size >= maxPaginas) throw new Error(`Paginación repetida o excesiva: ${current}`);
+      visited.add(parsed.href);
+      await gotoWithRetry(page, current);
+      const finalPath = urlPublica(page.url()).pathname.replace(/\/$/, '');
+      if (finalPath !== pathname) throw new Error(`Redirección inesperada de categoría: ${page.url()}`);
+      const data = await page.evaluate(() => ({
+        count: document.querySelector('.woocommerce-result-count')?.textContent?.trim() || '',
+        links: Array.from(document.querySelectorAll('ul.products li.product a[href], a.ast-loop-product__link[href]'), el => el.href),
+        next: document.querySelector('.woocommerce-pagination a.next, a.next.page-numbers, link[rel="next"]')?.href || null,
+      }));
+      const pageTotal = totalWoo(data.count);
+      if (!Number.isSafeInteger(pageTotal) || pageTotal < 1) throw new Error(`Sin total de productos comprobable: ${current}`);
+      if (total !== null && total !== pageTotal) throw new Error(`Total de productos cambió durante la extracción: ${current}`);
+      total = pageTotal;
+      const before = links.size;
+      for (const href of data.links) {
+        const product = productoUrl(href, current);
+        if (product) links.add(product);
+      }
+      if (links.size === before) throw new Error(`Página sin enlaces nuevos de productos: ${current}`);
+      if (links.size > total) throw new Error(`Cantidad extraída supera el total publicado: ${current}`);
+      current = data.next ? urlPublica(data.next, current).href : null;
+      if (current) await delay(1500);
+    }
+    if (links.size !== total) throw new Error(`Paginación incompleta: ${links.size}/${total} en ${categoryUrl}`);
+    console.log(`HTML completo: ${links.size} productos en ${categoryUrl}`);
+    return [...links];
+  } finally { await page.close(); }
+}
 
-    const links =
-      await page.$$eval(
-        'a.ast-loop-product__link',
-        items =>
-          items
-            .map(item => item.href)
-            .filter(Boolean)
-      );
+async function linksStoreApi(context, categoryUrl) {
+  const slug = urlPublica(categoryUrl).pathname.split('/').filter(Boolean).pop();
+  const links = new Set();
+  let total = null;
+  let pages = null;
+  for (let page = 1; page <= (pages || 1); page++) {
+    const url = new URL('/wp-json/wc/store/v1/products', dominio);
+    url.searchParams.set('category', slug);
+    url.searchParams.set('per_page', '50');
+    url.searchParams.set('page', String(page));
+    const response = await context.request.get(url.href, { timeout: 30000, maxRedirects: 0, headers: { Accept: 'application/json' } });
+    try {
+      if (!response.ok()) throw errorHttp(response.status(), url.href);
+      const headers = response.headers();
+      if (!String(headers['content-type']).includes('application/json')) throw new Error('Store API no devolvió JSON');
+      const data = await response.json();
+      const count = Number(headers['x-wp-total']);
+      const pageCount = Number(headers['x-wp-totalpages']);
+      if (!Array.isArray(data) || !data.length || !Number.isSafeInteger(count) || count < 1 ||
+          !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > maxPaginas) {
+        throw new Error(`Store API sin catálogo comprobable para ${slug}`);
+      }
+      if (total !== null && (total !== count || pages !== pageCount)) throw new Error('Store API cambió su paginación');
+      total = count;
+      pages = pageCount;
+      for (const item of data) {
+        if (!Array.isArray(item.categories) || !item.categories.some(c => c.slug === slug)) throw new Error(`Producto fuera de la categoría ${slug}`);
+        const product = productoUrl(item.permalink);
+        if (!product || links.has(product)) throw new Error(`Producto inválido o repetido en Store API: ${slug}`);
+        links.add(product);
+      }
+    } finally { await response.dispose(); }
+    if (page < pages) await delay(1500);
+  }
+  if (links.size !== total) throw new Error(`Store API incompleta: ${links.size}/${total} en ${slug}`);
+  console.log(`Store API completa: ${links.size} productos en ${categoryUrl}`);
+  return [...links];
+}
 
-    return [
-      ...new Set(links),
-    ];
-  } finally {
-    await page.close();
+async function getProductLinksComercialCaldas(context, categoryUrl) {
+  try {
+    return await linksHtml(context, categoryUrl);
+  } catch (error) {
+    if ([401, 403, 429].includes(error.status)) throw error;
+    console.warn(`HTML no disponible (${error.message}); comprobando Store API pública.`);
+    try {
+      return await linksStoreApi(context, categoryUrl);
+    } catch (fallback) {
+      throw new Error(`Categoría ${categoryUrl}: HTML: ${error.message}; Store API: ${fallback.message}`);
+    }
   }
 }
 
@@ -164,12 +194,12 @@ async function findProductPdfUrl(
 
     document
       .querySelectorAll(
-        'a[href*=".pdf"], iframe[src*=".pdf"], embed[src*=".pdf"]'
+        'a[href*=".pdf" i], iframe[src*=".pdf" i], embed[src*=".pdf" i], object[data*=".pdf" i]'
       )
       .forEach(element => {
         const value =
           element.href ||
-          element.src;
+          element.src || element.data;
 
         if (value) {
           candidates.push(value);
@@ -237,7 +267,7 @@ function buildPossiblePdfUrl(
 async function extractWebsiteContentComercialCaldas(
   context,
   url,
-  categoria
+  categoria, includeImages = false
 ) {
   const page =
     await context.newPage();
@@ -247,6 +277,10 @@ async function extractWebsiteContentComercialCaldas(
       page,
       url
     );
+
+    if (productoUrl(page.url()) !== productoUrl(url)) {
+      throw new Error(`Redirección inesperada de producto: ${url}`);
+    }
 
     const nombre =
       await page
@@ -265,6 +299,10 @@ async function extractWebsiteContentComercialCaldas(
             element.textContent.trim()
         )
         .catch(() => null);
+
+    if (!nombre || parsePrice(precioTexto) === null) {
+      throw new Error(`Ficha de producto sin nombre o precio comprobable: ${url}`);
+    }
 
     const disponible =
       await page.evaluate(() => {
@@ -295,195 +333,67 @@ async function extractWebsiteContentComercialCaldas(
         return false;
       });
 
-    /*
-     * Primero buscamos un enlace real
-     * dentro de la página.
-     */
-    let pdfUrl =
-      await findProductPdfUrl(
-        page
-      );
-
-    /*
-     * Si no aparece en el HTML, usamos
-     * la URL calculada como alternativa.
-     */
-    if (!pdfUrl) {
-      pdfUrl =
-        buildPossiblePdfUrl(
-          nombre
-        );
+    const enlace = await findProductPdfUrl(page);
+    const candidatos = [...new Set([enlace, buildPossiblePdfUrl(nombre)].filter(Boolean))];
+    let pdf = { estado: 'sin_url', contenido: null, url: null };
+    for (const candidato of candidatos) {
+      const resultado = await downloadPdfAsBase64(candidato);
+      if (resultado.estado === 'descargado') { pdf = resultado; break; }
+      // Do not mask a transient error with a guessed URL or bypass access restrictions.
+      pdf = resultado;
+      if (resultado.estado !== 'no_encontrado') break;
     }
-
-    const pdfContenido =
-      pdfUrl
-        ? await downloadPdfAsBase64(
-            pdfUrl
-          )
-        : null;
-
     return {
-      nombre,
-      categoria,
-      url,
-      disponible,
-      precio:
-        parsePrice(
-          precioTexto
-        ),
-      pdfUrl:
-        pdfContenido
-          ? pdfUrl
-          : null,
-      pdfContenido,
+      nombre, categoria, url, disponible, precio: parsePrice(precioTexto),
+      pdfUrl: pdf.contenido ? pdf.url : null,
+      pdfContenido: pdf.contenido,
+      pdfEstado: pdf.estado,
+      ...(includeImages ? {imagenes_origen: await require('./catalogImages').discover(page,6,url,nombre)} : {}),
     };
   } finally {
     await page.close();
   }
 }
 
-async function extractCategoryComercialCaldas(
-  context,
-  categoryUrl,
-  categoryName
-) {
-  if (
-    typeof categoryUrl !== 'string' ||
-    !categoryUrl.startsWith('http')
-  ) {
-    throw new TypeError(
-      `La categoría "${categoryName}" no tiene una URL válida: ${String(categoryUrl)}`
-    );
-  }
-
-  const productLinks =
-    await getProductLinksComercialCaldas(
-      context,
-      categoryUrl
-    );
-
-  console.log(
-    `Productos encontrados en ${categoryName}: ${productLinks.length}`
-  );
-
+async function extractCategoryComercialCaldas(context, categoryUrl, categoryName, includeImages = false) {
+  const productLinks = await getProductLinksComercialCaldas(context, categoryUrl);
   const results = [];
-
-  for (
-    let index = 0;
-    index < productLinks.length;
-    index++
-  ) {
-    const productUrl =
-      productLinks[index];
-
+  for (const [index, productUrl] of productLinks.entries()) {
+    console.log(`Procesando ${index + 1}/${productLinks.length}: ${productUrl}`);
     try {
-      console.log(
-        `Procesando ${index + 1}/${productLinks.length}: ${productUrl}`
-      );
-
-      const product =
-        await extractWebsiteContentComercialCaldas(
-          context,
-          productUrl,
-          categoryName
-        );
-
-      if (product?.nombre) {
-        results.push(product);
-      }
+      const product = await extractWebsiteContentComercialCaldas(context, productUrl, categoryName, includeImages);
+      if (!product?.nombre) throw new Error('Producto sin nombre');
+      results.push(product);
     } catch (error) {
-      console.error(
-        `No fue posible procesar ${productUrl}:`,
-        error.message
-      );
+      throw new Error(`Producto ${productUrl}: ${error.message}`);
     }
-
     await delay(1500);
   }
-
   return results;
 }
 
-async function extractCatalogComercialCaldas() {
-  const browser =
-    await chromium.launch({
-      headless: true,
-    });
-
-  const context =
-    await browser.newContext({
-      viewport: {
-        width: 1366,
-        height: 768,
-      },
-      userAgent:
-        'Mozilla/5.0 ' +
-        '(Windows NT 10.0; Win64; x64) ' +
-        'AppleWebKit/537.36 ' +
-        '(KHTML, like Gecko) ' +
-        'Chrome/128.0.0.0 ' +
-        'Safari/537.36',
-      locale: 'es-CO',
-    });
-
+async function extractCatalogComercialCaldas({onEvent = async () => {}, includeImages = false} = {}) {
+  const browser = await chromium.launch({ headless: true });
+  let context;
   const allProducts = [];
-
   try {
+    context = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'es-CO' });
     for (const categoria of categorias) {
-      console.log(
-        `\n===== ${categoria.nombre} =====`
-      );
-
-      /*
-       * Este log permite comprobar
-       * inmediatamente qué valor está llegando.
-       */
-      console.log(
-        'URL categoría:',
-        categoria.url
-      );
-
-      if (
-        typeof categoria.url !== 'string' ||
-        !categoria.url.startsWith('http')
-      ) {
-        console.error(
-          `Categoría omitida porque su URL es inválida:`,
-          categoria
-        );
-
-        continue;
-      }
-
-      try {
-        const products =
-          await extractCategoryComercialCaldas(
-            context,
-            categoria.url,
-            categoria.nombre
-          );
-
-        console.log(
-          `Encontrados en ${categoria.nombre}: ${products.length}`
-        );
-
-        allProducts.push(
-          ...products
-        );
-      } catch (error) {
-        console.error(
-          `No fue posible procesar la categoría ${categoria.nombre}:`,
-          error.message
-        );
-      }
-
+      console.log(`\n===== ${categoria.nombre}: ${categoria.url} =====`);
+      const products = await extractCategoryComercialCaldas(context, categoria.url, categoria.nombre, includeImages);
+      allProducts.push(...products);
+      await onEvent('INFO','EXTRACCION',`Categoria ${categoria.nombre}: ${products.length} productos`,{url:categoria.url,encontrados:products.length});
+      for (const p of products) if (!p.pdfContenido) await onEvent('WARN','PDF',`Ficha no recuperada: ${p.nombre}`,{url:p.url,estado:p.pdfEstado});
       await delay(3000);
     }
-
-    return allProducts;
+    const products = removeDuplicates(allProducts);
+    if (!products.length) throw new Error('La fuente no devolvió productos');
+    console.log(`Extracción completa Comercial Caldas: ${products.length} productos`);
+    return products;
+  } catch (error) {
+    throw new Error(`Extracción Comercial Caldas cancelada para proteger el catálogo: ${error.message}`);
   } finally {
-    await context.close();
-    await browser.close();
+    try { if (context) await context.close(); } finally { await browser.close(); }
   }
 }
 
@@ -530,76 +440,36 @@ function parsePrice(text) {
 
 }
 
-async function downloadPdfAsBase64(
-  pdfUrl
-) {
-  try {
-    const response =
-      await axios.get(
-        pdfUrl,
-        {
-          responseType:
-            'arraybuffer',
-
-          timeout: 30000,
-
-          validateStatus:
-            status =>
-              status >= 200 &&
-              status < 300,
-
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 ' +
-              '(Windows NT 10.0; Win64; x64) ' +
-              'AppleWebKit/537.36 ' +
-              '(KHTML, like Gecko) ' +
-              'Chrome/128.0.0.0 ' +
-              'Safari/537.36',
-          },
-        }
-      );
-
-    const contentType =
-      response.headers[
-        'content-type'
-      ] || '';
-
-    if (
-      !contentType.includes(
-        'application/pdf'
-      )
-    ) {
-      console.warn(
-        'La URL no devolvió un PDF:',
-        pdfUrl,
-        contentType
-      );
-
-      return null;
+async function downloadPdfAsBase64(pdfUrl, {esperar = delay} = {}) {
+  let url;
+  try { url = urlPublica(pdfUrl).href; }
+  catch (_) { return {estado:'error_descarga', contenido:null, url:null}; }
+  for (let intento = 1; intento <= 3; intento++) {
+    try {
+      const response = await axios.get(url, {
+        responseType: 'arraybuffer', timeout: 30000, maxRedirects: 0,
+        maxContentLength: 20 * 1024 * 1024,
+        validateStatus: status => status >= 200 && status < 300,
+        headers: {'User-Agent':'Mozilla/5.0', Accept:'application/pdf'},
+      });
+      const bytes = Buffer.from(response.data);
+      if (bytes.subarray(0,5).toString('ascii') !== '%PDF-') {
+        console.warn('La URL no devolvio un PDF valido:', url);
+        return {estado:'error_descarga', contenido:null, url};
+      }
+      return {estado:'descargado', contenido:bytes.toString('base64'), url};
+    } catch (error) {
+      const status = error.response?.status;
+      if (status === 404 || status === 410) {
+        console.log('PDF no encontrado en la URL consultada:', url);
+        return {estado:'no_encontrado', contenido:null, url};
+      }
+      const temporal = [408,500,502,503,504].includes(status) ||
+        ['ETIMEDOUT','ECONNABORTED','ECONNRESET','EAI_AGAIN','ECONNREFUSED','ENETUNREACH','EHOSTUNREACH'].includes(error.code);
+      console.warn(`Descarga PDF intento ${intento}/3: ${url}; ${status || error.code || 'ERROR'}`);
+      if (!temporal || intento === 3) return {estado:temporal?'error_temporal':'error_descarga', contenido:null, url};
+      await esperar(intento * 3000);
     }
-
-    return Buffer
-      .from(response.data)
-      .toString('base64');
-  } catch (error) {
-    const status =
-      error.response?.status;
-
-    if (status === 404) {
-      console.log(
-        'Producto sin ficha PDF:',
-        pdfUrl
-      );
-    } else {
-      console.error(
-        'No fue posible descargar el PDF:',
-        pdfUrl,
-        status || error.message
-      );
-    }
-
-    return null;
   }
 }
 

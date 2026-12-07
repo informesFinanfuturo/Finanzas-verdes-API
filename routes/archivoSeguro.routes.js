@@ -4,25 +4,47 @@ const path = require('path');
 const pool = require('../db');
 const { accesoMipyme } = require('../services/accesoMipyme');
 
+const tiposDocumento = Object.freeze({
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv'
+});
+
 router.get('/:nombre', async (req, res) => {
   const nombre = String(req.params.nombre || '');
 
-  if (!/^[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$/i.test(nombre)) {
+  const esImagen = /^[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$(?![\s\S])/i.test(nombre);
+  const extension = path.extname(nombre).slice(1).toLowerCase();
+  const esDocumento = /^[A-Za-z0-9_-]+\.(?:pdf|doc|docx|xls|xlsx|csv)$(?![\s\S])/i.test(nombre);
+
+  if (!esImagen && !esDocumento) {
     return res.sendStatus(404);
   }
 
+  const actor = Number(req.user?.id_usuario);
+  if (!Number.isSafeInteger(actor) || actor < 1) return res.sendStatus(401);
+
   try {
     const encontrado = await pool.query(
-      'SELECT id_archivo FROM public.archivo WHERE nombre_fisico = $1 LIMIT 1',
+      'SELECT id_archivo FROM public.archivo WHERE nombre_fisico = $1 LIMIT 2',
       [nombre]
     );
 
     if (!encontrado.rowCount) return res.sendStatus(404);
+    if (encontrado.rowCount !== 1) return res.sendStatus(403);
 
     const idArchivo = encontrado.rows[0].id_archivo;
-    const actor = Number(req.user.id_usuario);
 
-    const empresas = await pool.query(`
+    // Los documentos de facturas no heredan el acceso publico al catalogo.
+    const empresas = await pool.query(esDocumento ? `
+      SELECT DISTINCT c.id_mipyme
+      FROM public.consumo_archivo ca
+      JOIN public.consumo c ON c.id_consumo = ca.id_consumo
+      WHERE ca.id_archivo = $1
+    ` : `
       SELECT DISTINCT id_mipyme FROM (
         SELECT a.id_mipyme
         FROM public.archivo_activo aa
@@ -61,7 +83,8 @@ router.get('/:nombre', async (req, res) => {
       }
     }
 
-    if (!autorizado) {
+    // Una imagen privada no hereda permisos del catalogo, aunque este vinculada a ambos.
+    if (!autorizado && esImagen && empresas.rows.length === 0) {
       const producto = await pool.query(`
         SELECT EXISTS (
           SELECT 1
@@ -71,11 +94,14 @@ router.get('/:nombre', async (req, res) => {
           JOIN public.proveedor p
             ON p.id_proveedor = i.id_proveedor
           WHERE ia.id_archivo = $1
-            AND i.disponible IS TRUE
-            AND i.estado = 'activo'
-            AND p.estado = 'activo'
+            AND (
+              (i.disponible IS TRUE AND i.estado = 'activo' AND p.estado = 'activo')
+              OR (p.id_usuario = $2 AND p.estado = 'activo')
+              OR $3::boolean
+            )
         ) AS permitido
-      `, [idArchivo]);
+      `, [idArchivo, actor, ['administrador', 'super administrador'].includes(
+        String(req.user.nombre_rol || '').trim().toLowerCase())]);
 
       autorizado = producto.rows[0]?.permitido === true;
     }
@@ -86,11 +112,15 @@ router.get('/:nombre', async (req, res) => {
       root: path.join(__dirname, '..', 'uploads'),
       headers: {
         'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff'
+        'X-Content-Type-Options': 'nosniff',
+        ...(esDocumento ? {
+          'Content-Type': tiposDocumento[extension],
+          'Content-Disposition': `attachment; filename="${nombre}"`
+        } : {})
       }
     });
   } catch (error) {
-    console.error('Imagen autenticada:', error);
+    console.error('Archivo autenticado:', error);
     return res.sendStatus(500);
   }
 });

@@ -438,15 +438,15 @@ async function actualizarDecision(req, res) {
     const nuevo = await db.query(`
       UPDATE public.prospecto
       SET
-        estado = $1,
+        estado = $1::varchar,
 
         motivo_descarte = CASE
-          WHEN $1 = 'descartado' THEN $2
+          WHEN $1::varchar = 'descartado' THEN $2
           ELSE NULL
         END,
 
         motivo_descarte_codigo = CASE
-          WHEN $1 = 'descartado' THEN $3
+          WHEN $1::varchar = 'descartado' THEN $3
           ELSE NULL
         END,
 

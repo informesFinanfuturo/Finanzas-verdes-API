@@ -44,7 +44,7 @@ test('valida cantidad y producto al confirmar, mantiene borradores pendientes',(
   assert.throws(()=>v.validarLineas([{id_activo:3,id_item:17,cantidad:1},{id_activo:3,id_item:18,cantidad:1}]),/invalidos/);
 });
 test('solo permite categorias compatibles, incluidos reductores sobre griferia',()=>{
-  assert.equal(v.verificarCompatibilidad({tipo:'Neveras',nombre:'Nevera clasica'},{tipo_item:'Nevera',nombre:'Nevera inverter'}),true);
+  assert.equal(v.verificarCompatibilidad({tipo:'Neveras',nombre:'Nevera doméstica clasica'},{tipo_item:'Nevera',nombre:'Nevera doméstica inverter'}),true);
   assert.equal(v.verificarCompatibilidad({tipo:'Neveras',nombre:'Nevera clasica'},{tipo_item:'Sanitarios',nombre:'Sanitario'}),false);
   assert.equal(v.verificarCompatibilidad({tipo:'Grifos',nombre:'Grifo'},{tipo_item:'Reductores',nombre:'Reductor de caudal'}),true);
 });

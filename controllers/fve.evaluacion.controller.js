@@ -76,6 +76,9 @@ function crearHandlers(database, acceso = accesoMipyme) {
       if (!tax.rowCount || tax.rows[0].habilitada !== true || tax.rows[0].alcance !== 'MVP') {
         throw errorHttp(422, 'Categoria no habilitada para el MVP');
       }
+      if (tax.rows[0].version_regla === 'HORECA-V3-2026-11-19') {
+        throw errorHttp(422, 'Motor V3 pendiente de activacion. La ficha tecnica se puede registrar; la evaluacion nueva se habilita en la fase 2.');
+      }
       const params = await client.query(`
         SELECT umbral_ahorro, banda_incertidumbre, dias_operacion_default,
                version_parametro, estado_aprobacion

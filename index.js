@@ -3,7 +3,6 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const auth = require('./middleware/auth');
-const path = require('path');
 const rolesRoutes = require('./routes/rol.routes');
 const userRoutes = require('./routes/user.routes');
 const servicesRoutes = require('./routes/services.routes');
@@ -25,8 +24,13 @@ const fveEvaluacionRoutes = require('./routes/fve.evaluacion.routes');
 const ambientalRoutes = require('./routes/ambiental.routes');
 const prospectoRoutes = require('./routes/prospecto.routes');
 
+const { createBrowserPolicy, responseSecurity } = require('./middleware/browserSecurity');
+const browserPolicy = createBrowserPolicy();
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+app.use(responseSecurity);
+app.use(browserPolicy.enforceOrigin);
+app.use(cors(browserPolicy.corsOptions));
 app.use(express.json());
 
 // ruta de prueba
@@ -59,7 +63,7 @@ app.use('/api/prospecto', auth, prospectoRoutes);
 
 app.use(
   '/uploads',
-  express.static(path.join(__dirname, 'uploads'))
+  auth, require('./routes/archivoSeguro.routes')
 );
 
 
@@ -69,10 +73,17 @@ const {
   iniciarScheduler
 } = require('./services/scheduler');
  
-if (process.env.DISABLE_SCHEDULER !== 'true') {
-  iniciarScheduler();
+if (process.env.FV_DEMO_WEB_COOKIE_MODE === '1') {
+  const { startDemoWeb } = require('./services/demoWebServer');
+  startDemoWeb({app,express,pool:require('./db')}).catch(err => {
+    console.error('Arranque de prueba web DEMO detenido:', err?.code || err?.message || 'Error');
+    process.exit(1);
+  });
+} else {
+  if (process.env.DISABLE_SCHEDULER !== 'true') {
+    iniciarScheduler();
+  }
+  app.listen(PORT, () => {
+    console.log(`Servidor finanzas verdes escuchando en http://localhost:${PORT}`);
+  });
 }
-
-app.listen(PORT, () => {
-  console.log(`Servidor finanzas verdes escuchando en http://localhost:${PORT}`);
-});

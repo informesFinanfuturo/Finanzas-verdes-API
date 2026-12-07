@@ -91,7 +91,7 @@ async function generarPresentacionEmpresa(data,{rutaSalida,uploads,progreso=()=>
   p.author='Finanfuturo';p.subject='Informe de una empresa, generado con registros de Finanzas Verdes';
   p.title=`Finanzas Verdes - ${txt(obj(data.empresa).nombre_mipyme)}`;p.lang='es-CO';
   const D=construirEsquema(data,p),m=obj(data.empresa),activos=arr(data.activos),facturas=arr(data.facturas),evaluacion=obj(data.evaluacion);
-  const diags=arr(data.diagnosticos),q=arr(data.preguntas),logoDir=path.resolve(uploads);
+  const diags=arr(data.diagnosticos).map(require('./fveConsumosV3').paraPublicar).filter(Boolean),q=arr(data.preguntas),logoDir=path.resolve(uploads);
   const avisos=[];
   const avisa=v=>{if(!avisos.includes(v))avisos.push(v);};
   const t=()=>progreso(`Preparando diapositiva ${D.paginas}`);
@@ -156,10 +156,11 @@ async function generarPresentacionEmpresa(data,{rutaSalida,uploads,progreso=()=>
       for(let side=0;side<2;side++){
         const f=obj(par[side]), x=side===0?.52:6.77;
         D.caja(s,x,1.55,6.04,5.20,side===0?'Factura de energía / servicio':'Factura de agua / servicio');
-        const filas=[['Empresa prestadora',f.proveedor],['ID factura',f.id_consumo],['Período facturado',unir(fecha(f.periodo_inicio),fecha(f.periodo_fin))],['Fecha de la factura',fecha(f.created_at)],['Consumo registrado',unir(f.consumo,f.unidad)],['Valor facturado',dinero(f.valor)],['Tarifa / costo unitario',dinero(f.costo_unitario)]];
+        const pendiente=obj(f.consumo).factura_pendiente===true;
+        const filas=pendiente?[['Servicio',f.tipo],['Estado','Factura pendiente'],['Valor mensual declarado',dinero(f.consumo.valor_mensual_declarado)],['ID registro',f.id_consumo]]:[['Empresa prestadora',f.proveedor],['ID factura',f.id_consumo],['Período facturado',unir(fecha(f.periodo_inicio),fecha(f.periodo_fin))],['Fecha de la factura',fecha(f.created_at)],['Consumo registrado',unir(f.consumo,f.unidad)],['Valor facturado',dinero(f.valor)],['Tarifa / costo unitario',dinero(f.costo_unitario)]];
         filas.forEach(([label,val],j)=>D.campo(s,x+.20,2.24+j*.41,5.62,label,val,1.75,.37));
         imagenEn(s,k<ima[side].length?await foto(ima[side][k]):null,x+.22,5.22,5.58,1.22);
-      }D.nota(s,'Los valores provienen de registros de facturas. N/D significa dato no disponible, no cero.');t();
+      }D.nota(s,'Los valores declarados se distinguen de los facturados. N/D significa dato no disponible, no cero.');t();
     }
   }
   for(const f of facturas){observacion(`Factura ${txt(f.id_consumo)}: observaciones`,unir(f.observaciones,f.observacion_ia));}
@@ -200,24 +201,26 @@ async function generarPresentacionEmpresa(data,{rutaSalida,uploads,progreso=()=>
     observacion(`Activo ${txt(a.id_activo)}: análisis de IA`,a.observacion_ia);
   }
 
-  // 5-6. Las 16 preguntas reales, sin textos supuestos.
+  // Cuestionario versionado: paginar las preguntas realmente registradas.
   const respuestas=obj(evaluacion.respuestas),puntajes=obj(evaluacion.puntajes),mapPreg=new Map(q.map(a=>[Number(a.numero),a]));
-  for(const [desde,hasta] of [[1,8],[9,16]]){
-    const s=D.slideBase(`${txt(m.nombre_mipyme)}: evaluación ambiental (${desde===1?1:2}/2)`,'CUESTIONARIO GUARDADO · RESPUESTAS Y OBSERVACIONES');
-    D.banda(s,.52,1.49,12.29,.46,`Preguntas ${desde} a ${hasta} de la evaluación`);
-    const filas=[];
-    for(let n=desde;n<=hasta;n++){
-      const registro=obj(respuestas[String(n)]);
-      filas.push([String(n),txt(obj(mapPreg.get(n)).texto),serial(registro.valor),txt(registro.observacion)]);
-    }
-    D.tabular(s,['N.º','Pregunta registrada','Respuesta / selección','Observación de la visita'],filas,2.13,[.65,6.45,2.37,2.83],.465);
-    if(desde===9){const labs=[1,3,4,5];
-      labs.forEach((n,j)=>D.banda(s,.52+j*2.54,6.36,2.37,.55,`Bloque ${n}: ${txt(puntajes[String(n)])}`));
-      D.banda(s,10.7,6.36,2.08,.55,`AD-07: ${txt(evaluacion.indice_ad07)}`);
+  const numeros=[...new Set([...mapPreg.keys(),...Object.keys(respuestas).map(Number)])].filter(n=>Number.isInteger(n)&&n>0).sort((a,b)=>a-b);
+  const paginasEvaluacion=Math.max(1,Math.ceil(numeros.length/8));
+  const v3=evaluacion.version_formulario==='HORECA-V3';
+  const notaBloque=n=>v3 && Object.prototype.hasOwnProperty.call(puntajes,String(n)) && puntajes[String(n)]===null?'No aplica':txt(puntajes[String(n)]);
+  for(let i=0;i<paginasEvaluacion;i++){
+    const grupo=numeros.slice(i*8,i*8+8);
+    const s=D.slideBase(`${txt(m.nombre_mipyme)}: evaluación ambiental (${i+1}/${paginasEvaluacion})`,'CUESTIONARIO GUARDADO · RESPUESTAS Y OBSERVACIONES');
+    D.banda(s,.52,1.49,12.29,.46,grupo.length?`Preguntas ${grupo[0]} a ${grupo[grupo.length-1]} de la evaluación`:'No hay preguntas registradas');
+    const filas=grupo.map(n=>{const registro=obj(respuestas[String(n)]);return [String(n),txt(obj(mapPreg.get(n)).texto),serial(registro.valor),txt(registro.observacion)];});
+    if(filas.length)D.tabular(s,['N.º','Pregunta registrada','Respuesta / selección','Observación de la visita'],filas,2.13,[.65,6.45,2.37,2.83],.465);
+    if(i===paginasEvaluacion-1){const labs=[1,3,4,5];
+      labs.forEach((n,j)=>D.banda(s,.52+j*2.54,6.36,2.37,.55,`Bloque ${n}: ${notaBloque(n)}`));
+      const indice=v3&&labs.every(n=>notaBloque(n)==='No aplica')?'No aplica':txt(evaluacion.indice_ad07);
+      D.banda(s,10.7,6.36,2.08,.55,`AD-07: ${indice}`);
     }
     D.nota(s,`Estado: ${txt(evaluacion.estado)}. Versión: ${txt(evaluacion.version_formulario)}. Los campos sin registro se muestran como N/D.`);t();
   }
-  for(const n of Array.from({length:16},(_,i)=>i+1)){
+  for(const n of numeros){
     const r=obj(respuestas[String(n)]),preg=txt(obj(mapPreg.get(n)).texto);
     if(preg.length>80||serial(r.valor).length>40||txt(r.observacion).length>50){
       respaldo(`Evaluación ambiental: pregunta ${n}`,`Pregunta oficial: ${preg}\nRespuesta guardada: ${serial(r.valor)}\nObservación: ${txt(r.observacion)}`);
@@ -226,8 +229,8 @@ async function generarPresentacionEmpresa(data,{rutaSalida,uploads,progreso=()=>
   observacion('Evaluación ambiental: observación general',evaluacion.observacion_general);
 
   // 7-8. Diagnósticos reales de IA. El detalle completo se conserva en respaldos.
-  const resumenFacturas=facturas.map(f=>`${txt(f.tipo)} (${fecha(f.periodo_fin)}): ${unir(f.consumo,f.unidad)} / ${dinero(f.valor)}`).join('\n')||'No hay facturas guardadas';
-  if(!diags.length){const s=D.slideBase(`${txt(m.nombre_mipyme)}: diagnóstico IA`,'SIN RESULTADOS DE IA DISPONIBLES');D.caja(s,.52,1.50,12.29,4.9,'Resultado del diagnóstico');D.T(s,'No se encontró un diagnóstico de IA guardado para esta empresa.',.83,2.35,11.5,1.2,{fontSize:18});t();}
+  const resumenFacturas=facturas.map(f=>obj(f.consumo).factura_pendiente===true?`${txt(f.tipo)}: factura pendiente, valor mensual declarado ${dinero(f.consumo.valor_mensual_declarado)}`:`${txt(f.tipo)} (${fecha(f.periodo_fin)}): ${unir(f.consumo,f.unidad)} / ${dinero(f.valor)}`).join('\n')||'No hay facturas guardadas';
+  if(!diags.length){const s=D.slideBase(`${txt(m.nombre_mipyme)}: diagnóstico IA`,'SIN RESULTADOS DE IA DISPONIBLES');D.caja(s,.52,1.50,12.29,4.9,'Resultado del diagnóstico');D.T(s,'No hay diagnósticos disponibles para socialización; los casos en revisión no se incluyen.',.83,2.35,11.5,1.2,{fontSize:18});t();}
   for(const [i,d] of diags.entries()){
     const prob=obj(d.problema),bene=obj(d.beneficios),met=obj(d.metricas);
     const s=D.slideBase(`Diagnóstico IA ${i+1}/${diags.length}: ${corto(d.titulo,72)}`,'RESUMEN PARA SOCIALIZAR · SUJETO A REVISIÓN TÉCNICA');

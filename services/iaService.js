@@ -724,26 +724,7 @@ async function askAIStructured({
   documentPaths = [],
   modelo = model
 }) {
-  const prompt = `
-${role}
-Tu tarea es:
-${taskDescription}
-
-IMPORTANTE:
-- Devuelve SOLO un JSON válido.
-- No devuelvas markdown.
-- No devuelvas texto extra.
-- Si un valor no puede inferirse con confianza, devuelve null.
-
-Reglas adicionales:
-${rules.map((r) => `- ${r}`).join('\n')}
-
-Contexto actual:
-${JSON.stringify(contextData, null, 2)}
-
-Devuelve exactamente un JSON con esta estructura:
-${JSON.stringify(outputSchemaExample, null, 2)}
-`;
+  const prompt = require('../config/prompts/catalogoPrompts').construirEstructurado({role,taskDescription,contextData,outputSchemaExample,rules});
 
   // Enviar PDF directamente a Gemini. No usar GraphicsMagick ni Ghostscript.
   // Si falta o es invalido un adjunto, se informa el error; jamas se ignora.
@@ -780,3 +761,4 @@ module.exports = {
   askAIWithImages,
   askAIStructured,
 };
+

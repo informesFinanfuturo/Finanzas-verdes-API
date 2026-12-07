@@ -1,4 +1,3 @@
-
 'use strict';
 
 const router = require('express').Router();
@@ -41,6 +40,8 @@ const { crearControlador } = require('../controllers/fve.seleccion.controller');
 const seleccionFve = crearControlador({db:pool});
 router.get('/procesos/:idProceso/seleccion',
   requirePermissions(['Obtener diagnósticos']), seleccionFve.leerSeleccion);
+router.post('/procesos/:idProceso/seleccion/evaluar',
+  requirePermissions(['Generar diagnóstico']), seleccionFve.evaluarBorrador);
 router.put('/procesos/:idProceso/seleccion',
   requirePermissions(['Generar diagnóstico']), seleccionFve.guardarBorrador);
 router.post('/procesos/:idProceso/confirmar-seleccion',

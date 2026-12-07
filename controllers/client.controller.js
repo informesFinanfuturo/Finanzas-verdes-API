@@ -3,6 +3,8 @@ const bcrypt = require('bcrypt');
 const pool = require('../db');
 const { findCiiuByCode } = require('../services/ciiuService');
 const { validarHorarioOperacion } = require('../services/fveHorariosUso');
+const { accesoMipyme } = require('../services/accesoMipyme');
+const { validarCaptura, prepararTrayectoria, trayectoriaParaEmpresario, actualizarConTrayectoria } = require('../services/trayectoriaEmpresa');
 const { sendWelcomeEmail } = require('../utils/authMail');
 const { isDocumentoONit, isNitJuridico } = require('../utils/validators');
 const { construirDiagnosticosCompletos } = require('./diagnostico.controller');
@@ -10,6 +12,7 @@ const { construirDiagnosticosCompletos } = require('./diagnostico.controller');
 // GET /api/client
 async function getClients(req, res) {
   try {
+    const scope = require('../middleware/accesoRegistros').filtroCliente(req.user, 1);
     const result = await pool.query(
       `
       SELECT
@@ -42,9 +45,10 @@ async function getClients(req, res) {
 
       WHERE r.nombre_rol = 'Cliente'
       AND u.estado = 'activo'
+      ${scope.sql}
 
       ORDER BY u.created_at DESC
-      `
+      `, scope.args
     );
 
     return res.status(200).json({
@@ -63,6 +67,7 @@ async function getClientsByEstado(req, res) {
   const { estado } = req.headers
 
   try {
+    const scope = require('../middleware/accesoRegistros').filtroCliente(req.user, 2);
     const result = await pool.query(
       `
       SELECT
@@ -95,10 +100,11 @@ async function getClientsByEstado(req, res) {
 
       WHERE r.nombre_rol = 'Cliente'
       AND u.estado = $1
+      ${scope.sql}
 
       ORDER BY u.created_at DESC
       `,
-      [estado]
+      [estado,...scope.args]
     );
 
     return res.status(200).json({
@@ -371,6 +377,7 @@ async function getClienteFull(req, res) {
 
         -- ✅ MIPYME
         m.id_mipyme,
+        m.xmin::text AS revision_empresa,
         m.nombre_mipyme,
         m.nit,
         m.sector_economico,
@@ -381,6 +388,7 @@ async function getClienteFull(req, res) {
         m.estrato,
         m.tipo_factura,
         m.horario_operacion,
+        m.trayectoria_empresarial,
         m.descripcion_empresa,
         m.cantidad_empleados,
         m.ingresos,
@@ -411,6 +419,7 @@ async function getClienteFull(req, res) {
             'periodo_inicio', c.periodo_inicio,
             'periodo_fin', c.periodo_fin,
             'valor', c.valor,
+              'costo_unitario', c.costo_unitario,
             'consumo', c.consumo,
             'unidad', c.unidad,
             'estado', c.estado
@@ -444,6 +453,7 @@ async function getClienteFull(req, res) {
           jsonb_agg(
             jsonb_build_object(
               'id_plan_trabajo', planes_por_mipyme.id_plan_trabajo,
+              'revision_registro', planes_por_mipyme.revision_registro,
               'nombre_plan_trabajo', planes_por_mipyme.nombre_plan_trabajo,
               'descripcion', planes_por_mipyme.descripcion,
               'fecha_fin', planes_por_mipyme.fecha_fin,
@@ -459,6 +469,7 @@ async function getClienteFull(req, res) {
         FROM (
           SELECT
             pt.id_plan_trabajo,
+            pt.xmin::text AS revision_registro,
             pt.nombre_plan_trabajo,
             pt.descripcion,
             pt.fecha_fin,
@@ -504,7 +515,7 @@ async function getClienteFull(req, res) {
 
           WHERE COALESCE(pt.estado, 'activo') != 'eliminado'
 
-          GROUP BY pt.id_plan_trabajo
+          GROUP BY pt.id_plan_trabajo, pt.xmin::text
         ) planes_por_mipyme
         GROUP BY planes_por_mipyme.id_mipyme
       ) planes_data
@@ -515,6 +526,7 @@ async function getClienteFull(req, res) {
       GROUP BY 
         u.id_usuario,
         m.id_mipyme,
+        m.xmin::text,
         planes_data.planes_trabajo;
       `,
       [idUsuario]
@@ -527,13 +539,18 @@ async function getClienteFull(req, res) {
     }
 
     const row = result.rows[0];
+    const actorTrayectoria = Number(req.user?.id_usuario);
+    const trayectoriaVisible = row.trayectoria_empresarial && row.id_mipyme &&
+      (actorTrayectoria === idUsuario || await accesoMipyme(pool, row.id_mipyme, actorTrayectoria))
+      ? trayectoriaParaEmpresario(row.trayectoria_empresarial, idUsuario) : null;
 
-    const diagnosticos =
+    let diagnosticos =
       row.id_mipyme
         ? await construirDiagnosticosCompletos(
             row.id_mipyme
           )
         : [];
+    if(Number(req.user?.id_usuario)===Number(idUsuario))diagnosticos=diagnosticos.map(require('../services/fveConsumosV3').paraPublicar).filter(Boolean);
 
     const visitasResult =
     await pool.query(
@@ -572,6 +589,7 @@ async function getClienteFull(req, res) {
       mipyme: row.id_mipyme
         ? {
             id_mipyme: row.id_mipyme,
+            revision_empresa: row.revision_empresa,
             nombre_mipyme: row.nombre_mipyme,
             nit: row.nit,
             sector_economico: row.sector_economico,
@@ -582,6 +600,7 @@ async function getClienteFull(req, res) {
             estrato: row.estrato,
             tipo_factura: row.tipo_factura,
             horario_operacion: row.horario_operacion,
+            trayectoria_empresarial: trayectoriaVisible,
             descripcion_empresa: row.descripcion_empresa,
             cantidad_empleados: row.cantidad_empleados,
             ingresos: row.ingresos,
@@ -594,7 +613,7 @@ async function getClienteFull(req, res) {
         : null,
 
       activos: row.activos ?? [],
-      facturas: row.facturas ?? [],
+      facturas: Number(req.user?.id_usuario)===Number(idUsuario)?(row.facturas??[]).filter(f=>!require('../services/fveConsumosV3').esPendiente(f)):row.facturas??[],
       diagnosticos,
       planes_trabajo: row.planes_trabajo ?? [],
       visitas: visitas ?? [],
@@ -625,14 +644,16 @@ async function createMipyme(req, res) {
     egresos,
     codigo_ciiu,
     horario_operacion,
+    trayectoria_empresarial,
 
     created_by,
   } = req.body;
 
-  let horarioValidado;
+  let horarioValidado, capturaTrayectoria;
   try {
     horarioValidado = horario_operacion === undefined
       ? undefined : validarHorarioOperacion(horario_operacion);
+    if (trayectoria_empresarial !== undefined) capturaTrayectoria = validarCaptura(trayectoria_empresarial);
   } catch (e) {
     return res.status(400).json({error: e.message});
   }
@@ -727,6 +748,11 @@ async function createMipyme(req, res) {
       ]
     );
 
+    if (capturaTrayectoria) {
+      const actor = Number(req.user?.id_usuario);
+      const preparado = prepararTrayectoria(capturaTrayectoria, null, Number(id_usuario));
+      await actualizarConTrayectoria(client, {idMipyme, anterior: null, preparado, actor});
+    }
     await client.query('COMMIT');
 
     return res.status(201).json({
@@ -736,6 +762,7 @@ async function createMipyme(req, res) {
 
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err.status === 400 || err.status === 409 || err.status === 401) return res.status(err.status).json({error: err.message});
     console.error('Error al crear mipyme:', err);
 
     return res.status(500).json({
@@ -769,12 +796,25 @@ async function updateMipyme(req, res) {
     estrato,
     tipo_factura,
     horario_operacion,
+    trayectoria_empresarial,
+    id_empresario_trayectoria,
+    revision_empresa,
     tipo_persona,
     tipo_empresa,
 
     estado,
-    updated_by,
   } = req.body;
+  const updated_by = Number(req.user?.id_usuario);
+  // A revision is an opaque, short-lived row version, not a permission or a
+  // credential. The legacy contract allows omission, never a malformed value.
+  const revisionValida = v => typeof v === 'string' && /^[1-9][0-9]{0,9}$/.test(v) && Number(v) <= 4294967295;
+  const conflicto = () => res.status(409).json({
+    code: 'EMPRESA_REVISION_CONFLICTO',
+    error: 'La empresa cambió desde que abriste el formulario. Tus cambios no se guardaron. Conserva el formulario y revisa la ficha actualizada antes de volver a guardar.'
+  });
+  if (revision_empresa !== undefined && !revisionValida(revision_empresa)) {
+    return res.status(400).json({error: 'Revisión de empresa no válida. Actualiza la ficha.'});
+  }
 
   if (tipo_factura !== undefined && tipo_factura !== null &&
       !['Comercial', 'Residencial'].includes(tipo_factura)) {
@@ -783,31 +823,30 @@ async function updateMipyme(req, res) {
   if (tipo_factura === 'Comercial' && estrato != null) {
     return res.status(400).json({error: 'Factura comercial no tiene estrato'});
   }
-  let horarioValidado;
+  let horarioValidado, capturaTrayectoria;
   try {
     horarioValidado = horario_operacion === undefined
       ? undefined : validarHorarioOperacion(horario_operacion);
+    if (trayectoria_empresarial !== undefined) capturaTrayectoria = validarCaptura(trayectoria_empresarial);
   } catch (e) {
     return res.status(400).json({error: e.message});
   }
 
   try {
 
-    if (Number.isNaN(idMipyme)) {
+    if (!Number.isSafeInteger(idMipyme) || idMipyme < 1 || idMipyme > 2147483647) {
       return res.status(400).json({
         error: 'El id de la mipyme debe ser numérico',
       });
     }
 
-    if (!updated_by) {
-      return res.status(400).json({
-        error: 'updated_by es obligatorio',
-      });
+    if (!Number.isSafeInteger(updated_by) || updated_by < 1) {
+      return res.status(401).json({ error: 'Usuario no autenticado' });
     }
 
     const currentResult = await pool.query(
       `
-      SELECT *
+      SELECT *, xmin::text AS revision_empresa
       FROM mipyme
       WHERE id_mipyme = $1
       `,
@@ -821,6 +860,37 @@ async function updateMipyme(req, res) {
     }
 
     const current = currentResult.rows[0];
+    let preparadoTrayectoria;
+    const actorTrayectoria = updated_by;
+    // Aplicar la politica de empresa a cualquier cambio, incluso PATCH parciales.
+    let permitido = await accesoMipyme(pool, idMipyme, actorTrayectoria);
+    // Preservar la edicion propia cuando el rol Cliente tiene el permiso de ruta.
+    // La trayectoria conserva su politica existente (asesor asignado/administracion).
+    if (!permitido && !capturaTrayectoria &&
+        String(req.user?.nombre_rol || '').trim().toLowerCase() === 'cliente') {
+      const propio = await pool.query(`
+        SELECT EXISTS (
+          SELECT 1 FROM public.mipyme_usuario mu
+          JOIN public.mipyme m ON m.id_mipyme = mu.id_mipyme
+          WHERE mu.id_mipyme = $1 AND mu.id_usuario = $2
+            AND m.estado IS DISTINCT FROM 'eliminado'
+        ) AS permitido`, [idMipyme, actorTrayectoria]);
+      permitido = propio.rows[0]?.permitido === true;
+    }
+    if (!permitido) return res.status(403).json({error: 'Empresa no autorizada'});
+    // Compare after authorization to avoid disclosing the revision of an
+    // inaccessible company. A missing database revision is never accepted.
+    if (!revisionValida(current.revision_empresa)) throw Error('Revision de empresa no disponible');
+    if (revision_empresa !== undefined && revision_empresa !== current.revision_empresa) return conflicto();
+    const revisionActual = current.revision_empresa;
+    if (capturaTrayectoria) {
+      if (!Number.isSafeInteger(id_empresario_trayectoria) || id_empresario_trayectoria <= 0 || id_empresario_trayectoria > 2147483647) {
+        return res.status(400).json({error: 'Empresario de referencia invalido'});
+      }
+      const relacion = await pool.query(`SELECT EXISTS (SELECT 1 FROM public.mipyme_usuario WHERE id_mipyme = $1 AND id_usuario = $2) AS vinculado`, [idMipyme, id_empresario_trayectoria]);
+      if (relacion.rows[0]?.vinculado !== true) return res.status(403).json({error: 'El empresario no esta vinculado a esta empresa'});
+      preparadoTrayectoria = prepararTrayectoria(capturaTrayectoria, current.trayectoria_empresarial, id_empresario_trayectoria);
+    }
 
     /// ✅ helper
     const clean = (value) => {
@@ -1075,27 +1145,33 @@ async function updateMipyme(req, res) {
       updated_by
     );
 
-    const result = await pool.query(
+    const result = preparadoTrayectoria
+      ? await actualizarConTrayectoria(pool, {fields, values, idMipyme, anterior: current.trayectoria_empresarial, preparado: preparadoTrayectoria, actor: actorTrayectoria, revisionEmpresa: revisionActual})
+      : await pool.query(
       `
       UPDATE mipyme
       SET ${fields.join(', ')}
-      WHERE id_mipyme = $${index}
+      WHERE id_mipyme = $${index} AND xmin::text = $${index + 1}
       RETURNING *
       `,
       [
         ...values,
         idMipyme,
+        revisionActual,
       ]
     );
 
+    if (!result || !result.rows.length) return conflicto();
+    const actualizada = result.rows[0];
+    if (actualizada && !capturaTrayectoria) delete actualizada.trayectoria_empresarial;
     return res.status(200).json({
-      message:
-        'Mipyme actualizada correctamente',
-      mipyme:
-        result.rows[0],
+      message: 'Mipyme actualizada correctamente',
+      mipyme: actualizada,
     });
 
   } catch (err) {
+    if (err.code === '40001' || err.code === 'EMPRESA_REVISION_CONFLICTO') return conflicto();
+    if (err.status === 400 || err.status === 409 || err.status === 401) return res.status(err.status).json({error: err.message});
 
     console.error(
       'Error al actualizar mipyme:',
@@ -1234,6 +1310,7 @@ async function getPreviewInfoClient(req, res) {
               'periodo_inicio', c.periodo_inicio,
               'periodo_fin', c.periodo_fin,
               'valor', c.valor,
+              'costo_unitario', c.costo_unitario,
               'consumo', c.consumo,
               'unidad', c.unidad,
               'observaciones', c.observaciones,
@@ -1359,6 +1436,7 @@ async function getMipymeByUsuario(req, res) {
       `
       SELECT
         m.id_mipyme,
+        m.xmin::text AS revision_empresa,
         m.nombre_mipyme,
         m.nit,
         m.sector_economico,
@@ -1534,6 +1612,7 @@ async function getConsumosByUsuario(req, res) {
       INNER JOIN consumo c
         ON c.id_mipyme = mu.id_mipyme
         AND COALESCE(c.estado, 'activo') != 'eliminado'
+        AND COALESCE(c.consumo->>'factura_pendiente','false') <> 'true'
 
       WHERE mu.id_usuario = $1
       ORDER BY c.created_at DESC
@@ -1596,6 +1675,7 @@ async function createClientWithMipyme(req, res) {
     estrato,
     tipo_factura,
     horario_operacion,
+    trayectoria_empresarial,
     tipo_empresa,
 
     tipo_relacion,
@@ -1608,10 +1688,11 @@ async function createClientWithMipyme(req, res) {
   if (tipo_factura === 'Comercial' && estrato != null) {
     return res.status(400).json({error: 'Factura comercial no tiene estrato'});
   }
-  let horarioValidado;
+  let horarioValidado, capturaTrayectoria;
   try {
     horarioValidado = horario_operacion === undefined
       ? undefined : validarHorarioOperacion(horario_operacion);
+    if (trayectoria_empresarial !== undefined) capturaTrayectoria = validarCaptura(trayectoria_empresarial);
   } catch (e) {
     return res.status(400).json({error: e.message});
   }
@@ -1886,6 +1967,12 @@ async function createClientWithMipyme(req, res) {
       [user.id_usuario, mipyme.id_mipyme, tipo_relacion || 'propietario']
     );
 
+    if (capturaTrayectoria) {
+      const actor = Number(req.user?.id_usuario);
+      const preparado = prepararTrayectoria(capturaTrayectoria, null, Number(user.id_usuario));
+      const actualizada = await actualizarConTrayectoria(client, {idMipyme: mipyme.id_mipyme, anterior: null, preparado, actor});
+      mipyme.trayectoria_empresarial = actualizada.rows[0].trayectoria_empresarial;
+    }
     await client.query('COMMIT');
 
     return res.status(201).json({
@@ -1896,6 +1983,7 @@ async function createClientWithMipyme(req, res) {
 
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err.status === 400 || err.status === 409 || err.status === 401) return res.status(err.status).json({error: err.message});
     console.error(err);
 
     return res.status(500).json({
@@ -1987,6 +2075,7 @@ async function searchClientByNitOrDocumento(req, res) {
   ).trim();
 
   try {
+    const scope = require('../middleware/accesoRegistros').filtroCliente(req.user, 2);
 
     if (!query) {
       return res.status(400).json({
@@ -1997,7 +2086,16 @@ async function searchClientByNitOrDocumento(req, res) {
     const result = await pool.query(
       `
       SELECT
-        u.*,
+        u.id_usuario,
+        u.documento,
+        u.nombre_usuario,
+        u.email,
+        u.telefono,
+        u.id_rol,
+        u.estado,
+        u.estado_observaciones,
+        u.created_at,
+        u.updated_at,
 
         m.id_mipyme,
         m.nombre_mipyme,
@@ -2026,13 +2124,13 @@ async function searchClientByNitOrDocumento(req, res) {
       INNER JOIN mipyme m
         ON m.id_mipyme = mu.id_mipyme
 
-      WHERE
-        u.documento = $1
-        OR m.nit = $1
+      WHERE (u.documento = $1 OR m.nit = $1)
+        AND EXISTS (SELECT 1 FROM public.rol r_scope WHERE r_scope.id_rol=u.id_rol AND lower(r_scope.nombre_rol)='cliente')
+        ${scope.sql}
 
       LIMIT 1
       `,
-      [query],
+      [query,...scope.args],
     );
 
     if (result.rows.length === 0) {

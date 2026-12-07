@@ -1,6 +1,6 @@
 'use strict';
 
-const { claseActivo, claseProducto } = require('./diagnosticoAlternativas');
+const { claseActivo, claseProducto, alternativasCompatibles } = require('./diagnosticoAlternativas');
 
 function id(value) {
   const n = Number(value);
@@ -72,7 +72,7 @@ function verificarCompatibilidad(activo, producto) {
   const claseA = claseActivo(activo), claseP = claseProducto(producto);
   // El reductor se instala en griferia existente sin reemplazarla.
   if (claseA === 'griferia' && claseP === 'reductor') return true;
-  return !!claseA && claseA === claseP;
+  return !!claseA && claseA === claseP && alternativasCompatibles(activo,[producto]).length===1;
 }
 function contextoSeleccion(contextoInicio, metricasActuales) {
   const snapshot = objeto(objeto(contextoInicio).diagnostico);

@@ -38,7 +38,7 @@ function falsaDB({paso=3,autorizado=true,finalizado=false,lineas=false}={}){
   if(sql.includes('FROM public.fve_financiamiento_propuesta')&&sql.includes('WHERE id_propuesta'))
     return {rowCount:1,rows:[{recursos_propios:'0',credito_solicitado:'1000'}]};
   if(sql.includes('SELECT decision FROM public.fve_decision_propuesta'))return {rowCount:1,rows:[{decision:'interesado'}]};
-  if(sql.includes('SELECT estado FROM public.fve_viabilidad_propuesta'))return {rowCount:1,rows:[{estado:'viable'}]};
+  if(sql.includes('SELECT * FROM public.fve_viabilidad_propuesta'))return {rowCount:1,rows:[{estado:'viable'}]};
   if(sql.includes('SELECT d.* FROM public.diagnostico d'))return {rowCount:1,rows:[{id_diagnostico:24,id_mipyme:4,metricas:{}}]};
   return {rowCount:0,rows:[]};
  },connect:async()=>({query:(s,p)=>db.query(s,p),release(){}})};
@@ -69,13 +69,13 @@ test('protege de modificar una negociacion ya cerrada',async()=>{
  const r=respuesta();await c.prepararPropuesta(req(),r);
  assert.equal(r.code,409);assert.equal(f.estado.rollback,true);
 });
-test('asesor no puede registrar aprobacion crediticia',async()=>{
+test('no registra aprobaciones crediticias reales sin integración',async()=>{
  const f=falsaDB({paso:7});const c=crearControlador({db:f.db,acceso:async()=>true});
  const r=respuesta();await c.viabilidad(req({estado_credito:'aprobado',monto_credito_aprobado:1000,referencia_soporte:'AP-222'}),r);
- assert.equal(r.code,403);assert.match(r.data.error,/Administracion/);
+ assert.equal(r.code,409);assert.match(r.data.error,/Linix/);
 });
-test('no cierra FVE como verde cuando faltan evaluaciones elegibles',async()=>{
+test('no permite aceptar un cierre real legado sin integración',async()=>{
  const f=falsaDB({paso:8});const c=crearControlador({db:f.db,acceso:async()=>true});
  const r=respuesta();await c.aceptar(req(),r);
- assert.equal(r.code,422);assert.match(r.data.error,/evaluaciones elegibles/);
+ assert.equal(r.code,409);assert.match(r.data.error,/Linix/);
 });

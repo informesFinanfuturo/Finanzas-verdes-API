@@ -1,16 +1,18 @@
 const cron = require('node-cron');
-const { syncTodosLosCatalogos } = require('../controllers/catalogo.controller');
+const { iniciarSincronizacion } = require('./catalogos/syncExecutionLogger');
 
 function iniciarScheduler() {
 
-  // Cada 5 minutos
+  // Mantiene la programacion diaria existente.
   cron.schedule('15 11 * * *', async () => {
 
     try {
 
       console.log('Ejecutando tarea automática');
 
-      await syncTodosLosCatalogos();
+      const resultado = await iniciarSincronizacion({origen:'automatico'});
+      if (resultado.aceptada) await resultado.fin;
+      else console.log('Sincronizacion omitida: ya existe una ejecucion activa');
 
     } catch (err) {
 

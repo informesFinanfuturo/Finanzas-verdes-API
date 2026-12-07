@@ -1,10 +1,11 @@
 // controllers/roles.controller.js
 const pool = require('../db');
+const {revisionValida,validarRevision,revisionInvalida,conflictoRevision}=require('../services/revisionRegistro');
 const jwt = require('jsonwebtoken');
 const path = require('path');
 const fs = require('fs');
 const { askAIStructured, AIServiceError } = require('../services/iaService');
-const { clasificarActivo, camposExistentes } = require('../services/fveClasificacionActivo');
+const { clasificarActivo, camposExistentes, tipoOficial } = require('../services/fveClasificacionActivo');
 const { normalizarSugerenciasIA } = require('../services/fveSugerenciasIA');
 const { accesoMipyme } = require('../services/accesoMipyme');
 const { validarPerfilUso } = require('../services/fveHorariosUso');
@@ -42,6 +43,8 @@ async function createActivo(req, res) {
       });
     }
 
+    const categoriaOficial = tipoOficial(tipo,nombre);
+    if (!categoriaOficial) return res.status(422).json({error:'Selecciona una categoría del piloto de Sentido Verde.'});
     const idMipyme = Number(id_mipyme);
 
     if (!Number.isSafeInteger(idMipyme) || idMipyme <= 0) {
@@ -59,7 +62,8 @@ async function createActivo(req, res) {
       } catch (e) {
         return res.status(400).json({error: e.message});
       }
-      datosGuardados = {...datos, fve_perfil_uso: perfil};
+      const retag = p => ({...p,tipo_activo:categoriaOficial,...(p.uso_real?{uso_real:{...p.uso_real,tipo_activo:categoriaOficial}}:{})});
+      datosGuardados = {...datos, fve_perfil_uso: retag(perfil)};
     }
 
     // ✅ verificar mipyme
@@ -106,11 +110,11 @@ async function createActivo(req, res) {
         $9,
         NULL
       )
-      RETURNING *
+      RETURNING *, xmin::text AS revision_registro
       `,
       [
         nombre,
-        tipo,
+        categoriaOficial,
         marca,                  // ✅ obligatorio
         modelo ?? null,         // ✅ opcional
         descripcion ?? null,
@@ -151,6 +155,7 @@ async function getActivoById(req, res) {
       `
       SELECT
         a.id_activo,
+        a.xmin::text AS revision_registro,
         a.nombre,
         a.tipo,
         a.descripcion,
@@ -187,7 +192,7 @@ async function getActivoById(req, res) {
         ON ar.id_archivo = aa.id_archivo
 
       WHERE a.id_activo = $1
-      GROUP BY a.id_activo 
+      GROUP BY a.id_activo, a.xmin::text 
       `,
       [idActivo]
     );
@@ -227,6 +232,9 @@ async function updateActivo(req, res) {
     perfil_uso
   } = req.body;
 
+  const solicitada = req.body?.revision_registro;
+  if (solicitada !== undefined && !revisionValida(solicitada)) return revisionInvalida(res);
+
   try {
 
     if (Number.isNaN(idActivo)) {
@@ -249,9 +257,9 @@ async function updateActivo(req, res) {
 
     const exists = await pool.query(
       `
-      SELECT id_activo, tipo
+      SELECT id_activo, tipo, nombre, xmin::text AS revision_registro
       FROM activo
-      WHERE id_activo = $1
+      WHERE id_activo = $1 AND estado IS DISTINCT FROM 'eliminado'
       `,
       [idActivo]
     );
@@ -261,6 +269,9 @@ async function updateActivo(req, res) {
         error: 'Activo no encontrado',
       });
     }
+
+    const revisionActual = exists.rows[0].revision_registro;
+    if (!validarRevision(revisionActual, solicitada)) return conflictoRevision(res);
 
     const clean = (value) => {
 
@@ -300,6 +311,7 @@ async function updateActivo(req, res) {
     }
 
     if (tipo !== undefined) {
+      if (tipo !== exists.rows[0].tipo && tipoOficial(tipo,nombre ?? exists.rows[0].nombre)!==tipo) return res.status(422).json({error:'Selecciona una categoría oficial del piloto.'});
       add('tipo', clean(tipo));
     }
 
@@ -331,14 +343,23 @@ async function updateActivo(req, res) {
       } catch (e) {
         return res.status(400).json({error: e.message});
       }
-      fields.push(`datos = jsonb_set(COALESCE(datos::jsonb, '{}'::jsonb), '{fve_perfil_uso}', $${index}::jsonb, true)::json`);
+      fields.push(`datos = jsonb_set(
+        CASE WHEN datos::jsonb ? 'fve_perfil_uso' AND datos::jsonb->'fve_perfil_uso' IS DISTINCT FROM $${index}::jsonb
+          THEN jsonb_set(COALESCE(datos::jsonb, '{}'::jsonb), '{fve_historial_perfil_uso}',
+            (CASE WHEN jsonb_typeof(datos::jsonb->'fve_historial_perfil_uso') = 'array' THEN datos::jsonb->'fve_historial_perfil_uso' ELSE '[]'::jsonb END)
+            || jsonb_build_array(jsonb_build_object('perfil', datos::jsonb->'fve_perfil_uso', 'fecha', now())), true)
+          ELSE COALESCE(datos::jsonb, '{}'::jsonb) END,
+        '{fve_perfil_uso}', $${index}::jsonb, true)::json`);
       values.push(JSON.stringify(perfilNormalizado));
       index++;
     }
 
     // Si cambia el tipo, descartar el perfil anterior sin tocar otras claves de datos.
     if (tipo !== undefined && perfil_uso === undefined) {
-      fields.push(`datos = CASE WHEN tipo IS DISTINCT FROM $${index} THEN (COALESCE(datos::jsonb, '{}'::jsonb) - 'fve_perfil_uso')::json ELSE datos END`);
+      fields.push(`datos = CASE WHEN tipo IS DISTINCT FROM $${index} AND datos::jsonb ? 'fve_perfil_uso' THEN
+        (jsonb_set(COALESCE(datos::jsonb, '{}'::jsonb), '{fve_historial_perfil_uso}',
+          (CASE WHEN jsonb_typeof(datos::jsonb->'fve_historial_perfil_uso') = 'array' THEN datos::jsonb->'fve_historial_perfil_uso' ELSE '[]'::jsonb END)
+          || jsonb_build_array(jsonb_build_object('perfil', datos::jsonb->'fve_perfil_uso', 'fecha', now())), true) - 'fve_perfil_uso')::json ELSE datos END`);
       values.push(tipo);
       index++;
     }
@@ -358,14 +379,17 @@ async function updateActivo(req, res) {
       `
       UPDATE activo
       SET ${fields.join(', ')}
-      WHERE id_activo = $${index}
-      RETURNING *
+      WHERE id_activo = $${index} AND xmin::text = $${index+1}
+        AND estado IS DISTINCT FROM 'eliminado'
+      RETURNING *, xmin::text AS revision_registro
       `,
       [
         ...values,
-        idActivo,
+        idActivo, revisionActual,
       ]
     );
+
+    if (result.rows.length !== 1) return conflictoRevision(res);
 
     return res.status(200).json({
       message: 'Activo actualizado correctamente',
@@ -373,6 +397,7 @@ async function updateActivo(req, res) {
     });
 
   } catch (err) {
+    if (err?.code === '40001') return conflictoRevision(res);
 
     console.error(
       'Error al actualizar activo:',
@@ -659,6 +684,8 @@ function mergePreferExisting(existing, incoming) {
 
 async function analizarActivo(req, res) {
   const idActivo = Number(req.params.id);
+  const solicitada = req.body?.revision_registro;
+  if (solicitada !== undefined && !revisionValida(solicitada)) return revisionInvalida(res);
   const client = await pool.connect();
 
   // ✅ Helpers locales (autocontenidos)
@@ -800,6 +827,7 @@ async function analizarActivo(req, res) {
 
     // ✅ 1. Validar ID
     if (Number.isNaN(idActivo)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'El id del activo debe ser numérico',
       });
@@ -810,6 +838,7 @@ async function analizarActivo(req, res) {
       `
       SELECT
         a.id_activo,
+        a.xmin::text AS revision_registro,
         a.nombre,
         a.tipo,
         a.marca,
@@ -848,18 +877,24 @@ async function analizarActivo(req, res) {
         a.id_activo = $1
         AND COALESCE(a.estado, 'activo') != 'eliminado'
 
-      GROUP BY a.id_activo
+      GROUP BY a.id_activo, a.xmin::text
       `,
       [idActivo]
     );
 
     if (activoResult.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({
         error: 'Activo no encontrado',
       });
     }
 
     const activo = activoResult.rows[0];
+    const revisionActual = activo.revision_registro;
+    if (!validarRevision(revisionActual, solicitada)) {
+      await client.query('ROLLBACK');
+      return conflictoRevision(res);
+    }
     const camposFveIA = camposExistentes(clasificarActivo(activo.tipo, activo.nombre));
 
     // ✅ 3. Obtener facturas de la misma mipyme (no eliminadas)
@@ -948,85 +983,8 @@ async function analizarActivo(req, res) {
 
     // ✅ 6. Llamada a IA
     const datosIA = await askAIStructured({
-      role: `
-        Eres un especialista en inventario técnico de activos operativos, eficiencia de recursos y sostenibilidad empresarial para micro y pequeñas empresas.
- 
-        Tu función es analizar fotografías de equipos, electrodomésticos, maquinaria ligera, sistemas de iluminación, equipos de climatización, sistemas de bombeo, equipos de cocina, equipos industriales ligeros y cualquier otro activo que pueda generar consumos de energía, agua o gas.
- 
-        Debes actuar como un inspector técnico conservador, verificable y objetivo.
- 
-        Tu responsabilidad es identificar información técnica real utilizando tres fuentes posibles:
- 
-        1. Información visible en las imágenes.
-        2. Información obtenida mediante Google Search.
-        3. Información proporcionada en el contexto.
- 
-        Nunca utilices conocimiento propio para completar información faltante.
-      `,
-      taskDescription: `
-        FASE 1. EXTRACCIÓN VISUAL
- 
-        Extrae toda la información visible en:
- 
-        - Placas técnicas.
-        - Etiquetas de fabricante.
-        - Etiquetas energéticas.
-        - Manuales.
-        - Fichas técnicas visibles.
-        - Logotipos.
-        - Referencias.
-        - Números de serie.
-        - Modelos.
-        - Características físicas observables.
- 
-        Si existen varias fotografías del mismo activo debes consolidar toda la información encontrada.
- 
-        Prioriza siempre:
- 
-        1. Placas técnicas.
-        2. Información del fabricante.
-        3. Etiquetas de eficiencia.
-        4. Información visible impresa en el equipo.
- 
-        Conserva las unidades originales observadas.
- 
-        FASE 2. BÚSQUEDA WEB OBLIGATORIA
- 
-        Debes realizar una búsqueda web obligatoriamente cuando ocurra cualquiera de las siguientes situaciones:
- 
-        - La marca sea desconocida.
-        - El modelo sea desconocido.
-        - Exista un logotipo visible.
-        - Exista texto parcial visible.
-        - Exista una referencia parcial visible.
-        - No exista una placa técnica o esté incompleta.
-        - Existan datos insuficientes para identificar el activo.
-        - Existan datos insuficientes para calcular consumos, costos o huella de carbono.
- 
-        No puedes finalizar el análisis sin intentar una búsqueda web cuando se cumpla alguna de estas condiciones.
- 
-        Durante la búsqueda:
- 
-        1. Busca coincidencias usando logos visibles.
-        2. Busca coincidencias usando textos visibles.
-        3. Busca coincidencias usando números de serie.
-        4. Busca coincidencias usando referencias parciales.
-        5. Busca coincidencias usando características físicas observables.
-        6. Prioriza siempre información publicada por fabricantes o distribuidores oficiales.
- 
-        Si después de la búsqueda no existe evidencia suficiente, devuelve null.
- 
-        FASE 3. TRAZABILIDAD OBLIGATORIA
- 
-        Toda información obtenida mediante búsqueda web debe:
- 
-        - Reportarse explícitamente.
-        - Diferenciarse de la información observada en imágenes.
-        - Incluir las URLs utilizadas.
-        - Incluir las consultas realizadas.
-        - Incluir las fuentes utilizadas.
-      `,
-      contextData: {
+      ...require('../config/prompts/catalogoPrompts').identificacionActivo(camposFveIA),
+    contextData: {
         campos_tecnicos_fve_equipo_actual: camposFveIA,
         activo : {
           "nombre": activo.nombre,
@@ -1038,256 +996,6 @@ async function analizarActivo(req, res) {
         },
         facturas_mipyme: facturas,
       },
- 
-      outputSchemaExample: {
-        "datos_tecnicos_finanzas_verdes": Object.fromEntries(
-          camposFveIA.map(c => [c.codigo, { valor: null, fuente: null, evidencia: null }])
-        ),
-        "marca": "String | null",
-        "modelo": "String | null",
-        "observacion_ia": "String | null",
-        "datos" : {
-          // "Huella de carbono" : "float | null",
-          // "Costo mensual" : "float | null",
-          "Impacto" : '"Alto" | "Medio" | "Bajo"',
-          "Nivel de confianza" : "int | null"
-        },
-        "utilizo_busqueda_web": false,
-        "consultas_realizadas": [],
-        "fuentes": [],
-      },
- 
-      rules: [
-        `DATOS TECNICOS PARA FINANZAS VERDES (EQUIPO ACTUAL, NO EQUIPO A COMPRAR):
-        Completa datos_tecnicos_finanzas_verdes usando SOLO los codigos de
-        campos_tecnicos_fve_equipo_actual provistos en contextData.
-        Devuelve por cada campo disponible {"valor": numero_o_texto,
-        "fuente":"placa|etiqueta|fotografia|manual|ficha_tecnica|fabricante|documento|contexto",
-        "evidencia":"descripcion concreta de donde proviene el valor"}.
-        Cuando no haya evidencia suficiente deja valor, fuente y evidencia en null.
-        Para estos campos PROHIBIDO usar promedios, modelos similares, inferencias,
-        equivalencias de potencia a energia, valores agregados de facturas de otros equipos
-        o estimaciones que otras secciones del informe si puedan presentar.
-        No confundas potencia (W) con consumo (kWh/mes), ni capacidad con consumo.
-        El anio requiere dato documental, no apariencia o antiguedad aproximada.
-        Horas/dia, dias/anio, ciclos/semana, minutos/dia y descargas/dia
-        SOLO pueden venir de registros de uso o contexto aportado por el usuario.
-        El numero en el JSON debe ser numero sin unidades, en la unidad de la ficha.
-        Se trata de SUGERENCIAS para revision humana, NO elegibilidad.`,
-        `
-        REGLAS GENERALES
- 
-          Reporta únicamente información:
- 
-          - Visible en las imágenes.
-          - Presente en el contexto.
-          - Obtenida mediante búsqueda web.
- 
-          Nunca inventes datos específicos.
- 
-          Sin embargo, si después de realizar una búsqueda web no existe información exacta del activo, puedes utilizar información de equipos equivalentes o modelos similares encontrados en fuentes confiables.
- 
-          Toda estimación debe:
- 
-          - Basarse en fuentes encontradas durante la búsqueda web.
-          - Ser explícitamente marcada como estimación.
-          - Indicar la fuente utilizada.
-          - Indicar el nivel de incertidumbre.
-          - Reducir el nivel de confianza.
- 
-          Si no encuentras información específica del activo:
- 
-          1. Busca modelos equivalentes del mismo fabricante.
-          2. Busca equipos de características similares.
-          3. Busca equipos de capacidad similar.
-          4. Busca equipos de la misma categoría de uso.
- 
-          Si existe información razonablemente comparable:
- 
-          - Devuelve una estimación fundamentada.
-          - Explica claramente la metodología.
-          - Marca el dato como estimado.
- 
-          Sólo utiliza null cuando no exista información suficiente para realizar una estimación razonable.
- 
-          No realices estimaciones sin evidencia verificable.
- 
-          No utilices conocimiento propio.
- 
-          Si la calidad de alguna imagen dificulta el análisis, indícalo en observacion_ia.
- 
-          Utiliza doble salto de línea slash n (Saltos de línea para strings de flutter) dentro de observacion_ia para mejorar la legibilidad.
- 
-          La respuesta debe contener exclusivamente un JSON válido.
- 
-          CÁLCULO DE INDICADORES
- 
-          Sólo puedes calcular:
- 
-          - Costo mensual.
- 
-          cuando existan datos verificables de consumo o potencia obtenidos mediante:
- 
-          - Placa técnica.
-          - Fabricante.
-          - Ficha técnica.
-          - Búsqueda web verificable.
- 
-          Si no existe información suficiente:
- 
-          Costo mensual = null
- 
-          No realices aproximaciones arbitrarias.
- 
-          Sí puedes realizar estimaciones fundamentadas cuando:
- 
-          - Existan referencias similares encontradas en internet.
-          - Existan activos equivalentes documentados.
-          - Existan rangos de consumo publicados.
- 
-          Debes explicar claramente:
- 
-          - Qué datos fueron observados.
-          - Qué datos fueron encontrados en internet.
-          - Qué datos fueron estimados.
-          - Por qué la estimación es razonable.
- 
-          ──────────────────────────────
- 
-          OBSERVACION_IA
- 
-          En observacion_ia debes explicar detalladamente:
- 
-          - Qué tipo de activo fue identificado y cuál fue el nivel de certeza de la identificación.
- 
-          - Qué elementos físicos visibles permitieron identificar el activo (marca, modelo, paneles, controles, conexiones, dimensiones aparentes, componentes visibles, etiquetas, placa técnica, accesorios y estado físico observable).
- 
-          - Qué función cumple el activo y para qué tipo de operación o uso está diseñado.
- 
-          - Explicar en lenguaje natural cada característica técnica identificada.
- 
-          - Para cada característica técnica encontrada indicar:
-            * cuál es el valor identificado,
-            * qué significa técnicamente,
-            * cómo impacta el funcionamiento del equipo,
-            * cómo influye en su capacidad, rendimiento, eficiencia o consumo energético,
-            * y si el dato fue observado, obtenido mediante búsqueda web o estimado.
- 
-          - Explicar la relación entre las especificaciones técnicas identificadas y el uso esperado del activo.
- 
-          - Describir la capacidad operativa del equipo utilizando las características encontradas.
- 
-          - Explicar las ventajas o implicaciones operativas de las características identificadas cuando sea posible sustentarlo con evidencia encontrada.
- 
-          - Incluir una descripción narrada del activo como si se estuviera elaborando un informe técnico de inspección.
- 
-          - Describir el estado visual observable del activo, incluyendo señales visibles de desgaste, deterioro, modificaciones, suciedad, corrosión, daños o condiciones relevantes cuando sean evidentes en las imágenes.
- 
-          - Diferenciar claramente los datos observados en las imágenes, los obtenidos mediante búsqueda web y los estimados.
- 
-          - Explicar por qué cada estimación realizada es razonable y cuál fue la evidencia utilizada.
- 
-          - Si se utilizaron equipos equivalentes o modelos similares, explicar cuáles fueron, por qué fueron seleccionados y cuáles características se tomaron como referencia.
- 
-          - Si existen varias características técnicas identificadas, no limitarse a listarlas; debe explicarse individualmente cada una en lenguaje natural.
- 
-          - Toda característica incluida dentro del objeto datos debe ser mencionada y explicada también dentro de observacion_ia.
- 
-          - La observacion_ia debe redactarse como un informe técnico descriptivo y analítico, no como una lista de atributos o una simple transcripción de especificaciones.
- 
-          - Incluir una sección final denominada "Conclusión técnica" donde se resuma la identificación del activo, sus características más relevantes, el nivel de confianza alcanzado y las principales limitaciones del análisis.
-                  `,
-                  `
-                    Dentro del objeto datos debes incluir también dinámicamente todas las características técnicas identificadas.
- 
-          Ejemplos:
- 
-          - voltaje
-          - potencia
-          - corriente
-          - capacidad
-          - capacidad de refrigeración
-          - eficiencia energética
-          - caudal
-          - presión
-          - consumo de agua
-          - consumo de energía
-          - consumo de gas
-          - temperatura máxima
-          - cantidad de bandejas
-          - cantidad de cámaras
- 
-          No existe un conjunto fijo de características.
- 
-          Debes incluir todas las que encuentres y únicamente las que puedas verificar.
-        `,
-        `
-          Nivel de confianza:
- 
-          10 = Placa técnica completa del activo.
-          9 = Información oficial exacta del fabricante.
-          8 = Ficha técnica exacta del modelo.
-          7 = Modelo equivalente del mismo fabricante.
-          6 = Equipo muy similar encontrado en internet.
-          5 = Promedio de varios equipos equivalentes.
-          4 = Estimación aproximada basada en categoría.
-          3 o menor = Evidencia insuficiente.
-        `,
-        `
-        Si no existe consumo específico:
- 
-        - Busca consumos típicos del tipo de equipo.
-        - Busca consumos de equipos equivalentes.
-        - Utiliza un rango representativo.
-        - Utiliza el valor promedio del rango.
- 
-        Explica siempre la fuente y la metodología utilizada.
-        `,
-        "Ten en cuenta las observaciones de entrada del usuario para el cálculo o aproximación de consumos basados en el uso",
-        `
-          Utiliza las fuentes en este orden de prioridad:
- 
-          1. Placa técnica visible.
-          2. Ficha técnica exacta del modelo.
-          3. Fabricante oficial.
-          4. Distribuidor oficial.
-          5. Modelo equivalente del mismo fabricante.
-          6. Equipos equivalentes encontrados en múltiples fuentes.
-          7. Promedios de mercado para la categoría.
- 
-          Utiliza la fuente de mayor prioridad disponible.
-        `,
-        `
-          Cuando el activo no pueda identificarse completamente:
- 
-          - Identifica primero la categoría de equipo.
-          - Determina capacidad aproximada observada.
-          - Busca equipos equivalentes de la misma categoría.
-          - Utiliza valores representativos encontrados en al menos dos fuentes.
- 
-          Ejemplo:
- 
-          Si se observa una nevera vertical comercial sin modelo:
- 
-          - Busca neveras verticales comerciales similares.
-          - Busca equipos de capacidad parecida.
-          - Utiliza consumos promedio documentados.
- 
-          Ejemplo:
- 
-          Si se observa un horno industrial sin placa:
- 
-          - Busca hornos industriales visualmente similares.
-          - Busca equipos del mismo tamaño y configuración.
-          - Utiliza especificaciones representativas documentadas.
-        `,
-        `
-        Cuando exista el campo cantidad:
-        - Considera que representa el número de unidades idénticas del activo.
-        - Los consumos, costos e impactos agregados deben calcularse multiplicando los valores unitarios por dicha cantidad.
-        - Debes reportar claramente el valor unitario y el valor total.
-        `
-      ],
  
       imagePaths,
     });
@@ -1332,10 +1040,15 @@ async function analizarActivo(req, res) {
     const sugerenciasVerdesIA = normalizarSugerenciasIA(
       datosIA?.datos_tecnicos_finanzas_verdes, camposFveIA
     );
+    const anteriorIA = datosExistentesLimpios.fve_sugerencias_ia;
+    const historialIA = Array.isArray(datosExistentesLimpios.fve_historial_sugerencias_ia) ? datosExistentesLimpios.fve_historial_sugerencias_ia : [];
     const finalDatos = {
       ...datosExistentesLimpios,
       ...iaDatosLimpios,
       fve_sugerencias_ia: sugerenciasVerdesIA,
+      ...(anteriorIA && Object.keys(anteriorIA).length && JSON.stringify(anteriorIA)!==JSON.stringify(sugerenciasVerdesIA) ?
+        {fve_historial_sugerencias_ia:[...historialIA,{fecha:new Date().toISOString(),sugerencias:anteriorIA}]} :
+        {fve_historial_sugerencias_ia:historialIA}),
     };
 
     // ✅ 10. Guardar columnas + datos dinámicos
@@ -1351,8 +1064,9 @@ async function analizarActivo(req, res) {
         datos = $6,
         observacion_ia = $7, -- ✅ NUEVO
         updated_at = NOW()
-      WHERE id_activo = $8
-      RETURNING *
+      WHERE id_activo = $8 AND xmin::text = $9
+        AND estado IS DISTINCT FROM 'eliminado'
+      RETURNING *, xmin::text AS revision_registro
       `,
       [
         finalNombre,
@@ -1362,10 +1076,14 @@ async function analizarActivo(req, res) {
         finalDescripcion,
         finalDatos,
         finalObservacion, // ✅ NUEVO
-        idActivo,
+        idActivo, revisionActual,
       ]
     );
 
+    if (updateResult.rows.length !== 1) {
+      await client.query('ROLLBACK');
+      return conflictoRevision(res);
+    }
     await client.query('COMMIT');
 
     return res.status(200).json({
@@ -1390,6 +1108,7 @@ async function analizarActivo(req, res) {
 
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err?.code === '40001') return conflictoRevision(res);
     console.error('Error analizando activo:', err);
 
     // FVE_JSON_ACTIVO_LECTURA_V1: respuesta breve para el frontend sin exponer el JSON completo.

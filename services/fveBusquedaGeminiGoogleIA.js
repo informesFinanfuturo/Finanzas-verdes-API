@@ -1,7 +1,7 @@
 'use strict';
 
 // PROMPT NUEVO Y AISLADO. NO modifica prompts existentes de activos o diagnosticos.
-const { PROMPT_REFERENCIAS } = require('./fveBusquedaReferenciasIA');
+const { PROMPT_REFERENCIAS, construirReferencias } = require('../config/prompts/catalogoPrompts');
 
 function respuestaJson(s) {
   const t=String(s||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/```$/,'').trim();
@@ -84,7 +84,7 @@ async function buscarReferencias(activo, campos, trace) {
   const { GoogleGenAI } = require('@google/genai');
   const ai=new GoogleGenAI({apiKey});
   // El prompt y el contexto son IDENTICOS en ambos intentos. No se cambia ninguna instruccion.
-  const pedido=PROMPT_REFERENCIAS+'\nCONTEXTO:\n'+JSON.stringify(contexto);
+  const pedido=construirReferencias(contexto);
   let response=null;
   let errorPrimario=null;
   const inicio=Date.now();
@@ -195,3 +195,4 @@ async function buscarReferencias(activo, campos, trace) {
     via:'models.generateContent'};
 }
 module.exports={buscarReferencias,PROMPT_REFERENCIAS,_pruebas:{generateConCancelacion}};
+

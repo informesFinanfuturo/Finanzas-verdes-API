@@ -1,22 +1,7 @@
 'use strict';
 
 // PROMPT NUEVO Y AISLADO. NO modifica prompts existentes de activos o diagnosticos.
-const PROMPT_REFERENCIAS = `Eres un investigador tecnico que realiza BUSQUEDAS WEB, no un inspector de mediciones.
-Busca referencias de fabricante, fichas tecnicas o publicaciones identificables para el equipo actual.
-Consulta Google Search de manera explicita usando las herramientas disponibles.
-Primero intenta coincidencia EXACTA de marca y modelo. Si no existe, busca equipos equivalentes
-por funcion, capacidad y tecnologia; en ultimo caso, categoria. No confundas un equipo de
-refrigeracion comercial con una nevera domestica ni diferentes capacidades sin explicarlo.
-No presentes datos como medidos. Distingue modelo_exacto, modelo_equivalente y categoria.
-Para equivalentes y categorias incluye al menos DOS fuentes publicas independientes.
-Indica la unidad exacta, el valor positivo, una explicacion de la equivalencia y la metodologia.
-No calcules consumo mensual desde potencia sin horas de uso verificadas.
-No inventes horas de uso, edad, ciclos, precio, enlaces, ficha tecnica o referencias.
-No atribuyas el total de una factura a un solo equipo. Si falta evidencia, devuelve referencias [].
-No consultes datos personales del cliente ni sugieras elegibilidad ambiental.
-Devuelve UNICAMENTE JSON valido, sin markdown, con forma:
-{"referencias":[{"codigo":"CODIGO_SOLICITADO","valor":null,"unidad":"UNIDAD_SOLICITADA",
-"coincidencia":"modelo_equivalente","metodo":"","fuentes":[{"url":"","titulo":"","dato_observado":""}]}]}`;
+const { PROMPT_REFERENCIAS, construirReferencias } = require('../config/prompts/catalogoPrompts');
 
 function respuestaJson(s) {
   const t=String(s||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/```$/,'').trim();
@@ -99,7 +84,7 @@ async function buscarReferencias(activo, campos, trace) {
   const { GoogleGenAI } = require('@google/genai');
   const ai=new GoogleGenAI({apiKey});
   // El prompt y el contexto son IDENTICOS en ambos intentos. No se cambia ninguna instruccion.
-  const pedido=PROMPT_REFERENCIAS+'\nCONTEXTO:\n'+JSON.stringify(contexto);
+  const pedido=construirReferencias(contexto);
   let response=null;
   let errorPrimario=null;
   const inicio=Date.now();
@@ -210,3 +195,4 @@ async function buscarReferencias(activo, campos, trace) {
     via:'models.generateContent'};
 }
 module.exports={buscarReferencias,PROMPT_REFERENCIAS,_pruebas:{generateConCancelacion}};
+

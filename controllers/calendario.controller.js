@@ -572,7 +572,7 @@ async function cancelarCalendario(
       const actualizado = await client.query(`
         UPDATE public.prospecto
         SET
-          estado = 'en_gestion',
+          estado = 'nuevo',
           updated_at = NOW()
         WHERE id_prospecto = $1
           AND estado = 'agendado'
@@ -598,7 +598,7 @@ async function cancelarCalendario(
           JSON.stringify({
             id_calendario: idCalendario,
             estado_anterior: 'agendado',
-            estado_nuevo: 'en_gestion'
+            estado_nuevo: 'nuevo'
           }),
           req.user.id_usuario
         ]);

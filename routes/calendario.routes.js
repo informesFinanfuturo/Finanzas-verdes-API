@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const requirePermissions = require('../middleware/requirePermissions');
+const g = require('../middleware/accesoRegistros').guardas;
 const {
   getUsers,
   createUser,
@@ -14,12 +15,12 @@ router.get('/today', requirePermissions(["Obtener agenda de hoy"]), getClientsWi
 router.post('/range', requirePermissions(["Obtener calendario"]), getClientsWithMyCalendarRange);
 
 // POST /api/calendario
-router.post('/', requirePermissions(["Crear calendario"]), createCalendario);
+router.post('/', requirePermissions(["Crear calendario"]), g.crearCita, createCalendario);
 
 // PUT /api/calendario
-router.put('/:id', requirePermissions(["Editar calendario"]), updateCalendario);
+router.put('/:id', requirePermissions(["Editar calendario"]), g.editarCita, updateCalendario);
 
 // DELETE /api/calendario
-router.delete('/:id', requirePermissions(["Eliminar calendario"]), cancelarCalendario);
+router.delete('/:id', requirePermissions(["Eliminar calendario"]), g.editarCita, cancelarCalendario);
 
 module.exports = router;

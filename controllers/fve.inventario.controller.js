@@ -4,22 +4,25 @@ const {
   clasificarActivo, camposExistentes, sugerenciasDesdeDatos, sugerenciasIAConfirmablesDesdeDatos, validarDatosExistentes,
 } = require('../services/fveClasificacionActivo');
 
+const { politica } = require('../services/fveCapturaAsesorSV3');
+const { nombreCategoria } = require('../services/fveCategoriasSV3');
+
 const { referenciasSinVerificar } = require('../services/fveReferenciasAnalisisIA');
 
 const idPositivo = v => Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null;
 
 function createInventarioHandlers(database, acceso = accesoMipyme) {
   async function categoriaPorCodigo(db, codigo) {
-    if (!codigo) return null;
+    if (!nombreCategoria(codigo)) return null;
     const r = await db.query(`
-      SELECT codigo, nombre, criterio, campos_tecnicos, habilitada, version_regla
+      SELECT codigo, nombre, categoria, subsector, criterio, campos_tecnicos, habilitada, version_regla
       FROM public.fve_taxonomia_activo
       WHERE codigo = $1 AND habilitada = true AND alcance = 'MVP'
     `, [codigo]);
     return r.rows[0] || null;
   }
   function fichaDeActivo(a, categoria, caracterizacion = null) {
-    const campos = camposExistentes(categoria?.codigo);
+    const {visibles:campos} = politica(categoria?.codigo);
     const info = caracterizacion && caracterizacion.codigo_taxonomia === categoria?.codigo
       ? caracterizacion : null;
     const datos = info?.datos_tecnicos || {};
@@ -27,7 +30,8 @@ function createInventarioHandlers(database, acceso = accesoMipyme) {
       id_activo: a.id_activo,
       codigo_taxonomia: categoria?.codigo || null,
       taxonomia: categoria ? {
-        codigo: categoria.codigo, nombre: categoria.nombre, criterio: categoria.criterio,
+        codigo: categoria.codigo, nombre: nombreCategoria(categoria.codigo), criterio: categoria.criterio,
+        categoria: categoria.categoria, subsector: categoria.subsector,
         version_regla: categoria.version_regla,
       } : null,
       campos_existentes: campos,
@@ -55,7 +59,7 @@ function createInventarioHandlers(database, acceso = accesoMipyme) {
         WHERE habilitada = true AND alcance = 'MVP'
         ORDER BY categoria, nombre
       `);
-      return res.json({ taxonomia: r.rows });
+      return res.json({ taxonomia: r.rows.filter(c=>nombreCategoria(c.codigo)).map(c=>({...c,nombre:nombreCategoria(c.codigo)})) });
     } catch (e) {
       console.error('FVE taxonomia:', e);
       return res.status(500).json({ error: 'No fue posible consultar las categorias' });
@@ -116,9 +120,9 @@ function createInventarioHandlers(database, acceso = accesoMipyme) {
         WHERE a.id_mipyme = $1 AND a.estado IS DISTINCT FROM 'eliminado'
         ORDER BY a.nombre, a.id_activo
       `, [id]);
-      // Solo las ocho categorias habilitadas; sin exponer otras tecnologias.
+      // El alcance MVP se conserva como clave interna del piloto por compatibilidad.
       const cats = await database.query(`
-        SELECT codigo, nombre, criterio, habilitada, version_regla
+        SELECT codigo, nombre, categoria, subsector, criterio, habilitada, version_regla
         FROM public.fve_taxonomia_activo
         WHERE habilitada = true AND alcance = 'MVP'
       `);
@@ -170,13 +174,16 @@ function createInventarioHandlers(database, acceso = accesoMipyme) {
         return res.status(422).json({ error: 'Este tipo de activo no tiene una categoria automatica compatible' });
       }
       // No se admiten datos de la Tecnologia Verde futura en el activo existente.
-      const campos = camposExistentes(categoria.codigo);
-      const v = validarDatosExistentes(req.body?.datos_tecnicos ?? {}, campos);
+      const camposLegado = camposExistentes(categoria.codigo);
+      const {visibles:campos,internos} = politica(categoria.codigo);
+      // Aceptar campos de uso historicos de otros clientes sin volver a pedirlos.
+      const camposAdmitidos = [...campos,...internos,...camposLegado.filter(c => ![...campos,...internos].some(x => x.codigo === c.codigo)).map(c => ({...c,requerido:false}))];
+      const v = validarDatosExistentes(req.body?.datos_tecnicos ?? {}, camposAdmitidos);
       if (v.error) {
         await db.query('ROLLBACK'); return res.status(400).json({ error: v.error });
       }
       const previa = await db.query(`
-        SELECT codigo_taxonomia, datos_tecnicos FROM public.fve_activo_caracterizacion
+        SELECT * FROM public.fve_activo_caracterizacion
         WHERE id_activo = $1 FOR UPDATE
       `, [id]);
       // Preservar claves de tecnologia nueva de fichas antiguas, pero sin reutilizarlas
@@ -213,7 +220,7 @@ function createInventarioHandlers(database, acceso = accesoMipyme) {
           datos_nuevos, motivo, ip, user_agent
         ) VALUES ($1, 'FVE_ACTIVO_CARACTERIZADO', 'fve_activo_caracterizacion',
                   $2, $3::jsonb, 'Ficha del activo existente', $4, $5)
-      `, [usuario, id, JSON.stringify({ codigo_taxonomia: categoria.codigo, estado_datos: estado }),
+      `, [usuario, id, JSON.stringify({ codigo_taxonomia: categoria.codigo, estado_datos: estado, ficha_anterior: anterior || null }),
         req.ip || null, req.get?.('user-agent') || null]);
       await db.query('COMMIT');
       return res.json({ caracterizacion: up.rows[0],
@@ -247,7 +254,7 @@ function createInventarioHandlers(database, acceso = accesoMipyme) {
       return res.json({ puede_continuar: ficha.campos_pendientes.length === 0,
         campos_pendientes: ficha.campos_pendientes,
         mensaje: ficha.campos_pendientes.length === 0
-          ? 'Datos del activo existente completos; falta evaluar la Tecnologia Verde propuesta.'
+          ? 'Datos de captura disponibles; la evaluación comprobará los datos técnicos y el producto propuesto.'
           : 'Completa los datos indicados en la ficha de Activos antes del reemplazo.',
       });
     } catch (e) {

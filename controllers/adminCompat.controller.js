@@ -109,6 +109,8 @@ async function getProveedoresAdmin(req, res) {
   } catch (error) { return httpError(res, error, 'Listado administrativo de proveedores:'); }
 }
 
+const {clasificarProducto} = require('../services/fveCategoriaProductoSV3');
+
 async function getCatalogoAdmin(req, res) {
   const page = parsePaging(req.query, 24);
   const buscar = String(req.query.buscar ?? '').trim();
@@ -153,7 +155,7 @@ async function getCatalogoAdmin(req, res) {
     ]);
     const total = Number(count.rows[0]?.total ?? 0);
     return res.json({
-      productos: rows.rows,
+      productos: rows.rows.map(p=>({...p,...clasificarProducto(p)})),
       summary: summary.rows[0],
       pagination: { pagina: page.pagina, limite: page.limite,
         total_registros: total, total_paginas: Math.ceil(total / page.limite) },

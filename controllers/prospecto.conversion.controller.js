@@ -95,9 +95,9 @@ function crearControlador({ database = pool, hash = bcrypt.hash, randomBytes = c
           prospecto: { id_prospecto: idProspecto, estado: 'convertido' }
         });
       }
-      if (!['en_gestion', 'agendado'].includes(p.estado)) {
+      if (!['nuevo', 'en_gestion', 'agendado'].includes(p.estado)) {
         await db.query('ROLLBACK');
-        return respuestaError(res, 409, 'Inicia la gestion comercial del prospecto antes de convertirlo');
+        return respuestaError(res, 409, 'El estado actual del prospecto no permite su conversion');
       }
       const correo = (correoIngresado || texto(p.correo, 150) || '').toLowerCase();
       const departamento = departamentoIngresado || texto(p.departamento, 120) || null;

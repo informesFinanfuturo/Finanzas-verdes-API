@@ -13,7 +13,7 @@ function respuesta() {
  };
 }
 const id = {idDiagnostico:'21',idActivo:'14'};
-function prueba({metricas={activos:[{id_activo:14}]}, acceso=true, activoTipo='Neveras', activoNombre='Nevera 2', catalogo=[]}={}) {
+function prueba({metricas={activos:[{id_activo:14}]}, acceso=true, activoTipo='Neveras', activoNombre='Nevera doméstica 2', catalogo=[]}={}) {
  const consultas=[];
  const db={async query(sql,params) {
   consultas.push({sql,params});
@@ -45,9 +45,9 @@ test('no equipara climatizacion ambigua con aire acondicionado',()=>{
  assert.equal(claseActivo({tipo:'Climatización',nombre:'Equipo sin referencia'}),null);
 });
 test('filtra alternativas compatibles sin suponer ahorros',()=>{
- const ok=alternativasCompatibles({tipo:'Neveras'},[producto('Nevera 267 L'),producto('Horno')]);
+ const ok=alternativasCompatibles({tipo:'Neveras',nombre:'Nevera doméstica'},[producto('Nevera doméstica 267 L'),producto('Horno')]);
  assert.equal(ok.length,1);
- assert.equal(ok[0].nombre,'Nevera 267 L');
+ assert.equal(ok[0].nombre,'Nevera doméstica 267 L');
 });
 test('valida IDs antes de consultar la BD',async()=>{
  const {handler,consultas}=prueba();const res=respuesta();
@@ -65,7 +65,7 @@ test('rechaza activo no vinculado al diagnostico',async()=>{
  assert.equal(res.code,404);assert.equal(consultas.length,1);
 });
 test('retorna proveedor, tipo y precio para la seleccion',async()=>{
- const {handler,consultas}=prueba({catalogo:[producto('Nevera No Frost'),producto('Horno')]});const res=respuesta();
+ const {handler,consultas}=prueba({catalogo:[producto('Nevera doméstica No Frost'),producto('Horno')]});const res=respuesta();
  await handler({params:id,user:{id_usuario:7}},res);
  assert.equal(res.code,200);assert.equal(res.data.alternativas.length,1);
  assert.equal(res.data.alternativas[0].proveedor.nombre,'Proveedor Prueba');

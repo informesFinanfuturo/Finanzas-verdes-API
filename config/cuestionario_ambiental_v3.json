@@ -1,0 +1,329 @@
+{
+  "codigo": "HORECA-V3",
+  "nombre": "Guía de diagnóstico ambiental HORECA V3",
+  "fuente": "Guía de Diagnóstico Ambiental – Piloto HORECA, noviembre de 2026",
+  "preguntas": [
+    {
+      "numero": 1,
+      "bloque": 1,
+      "criterio": "1.1",
+      "texto": "Tiene a la mano la última factura de energía y la de agua.",
+      "verificacion": "Fotos tomadas al inicio",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 2,
+      "bloque": 1,
+      "criterio": "1.2",
+      "texto": "Sabe cuál de sus equipos es el que más energía gasta.",
+      "verificacion": "Pregunta: «¿Cuál equipo cree que le sube más la factura de luz?»",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 3,
+      "bloque": 1,
+      "criterio": "1.3",
+      "texto": "No hay fugas visibles en llaves, sanitarios ni tuberías.",
+      "verificacion": "Observación en el recorrido",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 4,
+      "bloque": 1,
+      "criterio": "1.4",
+      "texto": "La mayor parte de la iluminación del local es LED.",
+      "verificacion": "Observación en el recorrido",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 5,
+      "bloque": 1,
+      "criterio": "1.5",
+      "texto": "Apaga o desconecta equipos cuando no los usa (luces, aire, vitrinas, extractores fuera de horario).",
+      "verificacion": "Pregunta: «¿Qué equipos quedan prendidos cuando cierra?»",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 6,
+      "bloque": 3,
+      "criterio": "3.1",
+      "texto": "Separa los residuos (aprovechables, orgánicos, no aprovechables).",
+      "verificacion": "Observación de canecas o puntos de separación",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 7,
+      "bloque": 3,
+      "criterio": "3.2",
+      "texto": "Entrega el material aprovechable a un reciclador o al operador de aseo.",
+      "verificacion": "Pregunta",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 8,
+      "bloque": 3,
+      "criterio": "3.3",
+      "texto": "Entrega el aceite de cocina usado a un gestor y no lo bota al sifón. (N/A si no cocina con aceite.)",
+      "verificacion": "Pregunta",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 9,
+      "bloque": 3,
+      "criterio": "3.4",
+      "texto": "Tiene trampa de grasas en funcionamiento. (N/A si no tiene cocina.)",
+      "verificacion": "Observación",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 10,
+      "bloque": 3,
+      "criterio": "3.5",
+      "texto": "Sabe a dónde llevar bombillas y equipos dañados para que no terminen en la basura común.",
+      "verificacion": "Pregunta",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 11,
+      "bloque": 4,
+      "criterio": "4.1",
+      "texto": "Sabe cuánto paga en promedio al mes de energía.",
+      "verificacion": "Pregunta; se compara con la factura",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 12,
+      "bloque": 4,
+      "criterio": "4.2",
+      "texto": "Sabe cuánto paga en promedio al mes de agua.",
+      "verificacion": "Pregunta; se compara con la factura",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 13,
+      "bloque": 4,
+      "criterio": "4.3",
+      "texto": "Revisa si la factura sube o baja de un mes a otro.",
+      "verificacion": "Pregunta",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 14,
+      "bloque": 4,
+      "criterio": "4.4",
+      "texto": "Ha hecho algún cambio para gastar menos (cambiar bombillas, arreglar fugas, programar equipos).",
+      "verificacion": "Pregunta: «¿Qué ha hecho para que le llegue menos la factura?»",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 15,
+      "bloque": 4,
+      "criterio": "4.5",
+      "texto": "Lleva algún registro de lo que paga en servicios (cuaderno, hoja de cálculo, aplicación).",
+      "verificacion": "Pregunta",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 16,
+      "bloque": 5,
+      "criterio": "5.1",
+      "texto": "Entrega el aceite de cocina usado a un gestor inscrito ante Corpocaldas. (N/A si no genera aceite usado.)",
+      "verificacion": "Nombre del gestor",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 17,
+      "bloque": 5,
+      "criterio": "5.2",
+      "texto": "Guarda las constancias de entrega del aceite usado.",
+      "verificacion": "Foto de una constancia",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 18,
+      "bloque": 5,
+      "criterio": "5.3",
+      "texto": "Guarda la constancia de entrega de bombillas, pilas u otros residuos peligrosos a un programa posconsumo.",
+      "verificacion": "Foto de una constancia",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 19,
+      "bloque": 5,
+      "criterio": "5.4",
+      "texto": "Recibe un soporte (recibo o certificado) por la entrega de material aprovechable.",
+      "verificacion": "Foto del soporte",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 20,
+      "bloque": 5,
+      "criterio": "5.5",
+      "texto": "Ha entregado equipos dañados (neveras, electrodomésticos) a un gestor o programa posconsumo con constancia.",
+      "verificacion": "Foto de la constancia",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": false
+    },
+    {
+      "numero": 21,
+      "bloque": 6,
+      "criterio": "6.1",
+      "texto": "Cuando compra equipos o insumos, ¿tiene en cuenta cuánto gastan de luz o de agua?",
+      "verificacion": "",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": true
+    },
+    {
+      "numero": 22,
+      "bloque": 6,
+      "criterio": "6.2",
+      "texto": "¿Les dice a sus empleados o clientes cómo ahorrar luz y agua?",
+      "verificacion": "",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": true
+    },
+    {
+      "numero": 23,
+      "bloque": 6,
+      "criterio": "6.3",
+      "texto": "¿Le gustaría recibir cada cierto tiempo un informe de cuánto está ahorrando?",
+      "verificacion": "",
+      "tipo": "unica",
+      "opciones": [
+        "Sí",
+        "No",
+        "No aplica"
+      ],
+      "opcional": true
+    }
+  ]
+}

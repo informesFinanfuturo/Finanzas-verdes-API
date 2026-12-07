@@ -1,5 +1,6 @@
 'use strict';
 const pool = require('../db');
+const {revisionValida,validarRevision,revisionInvalida,conflictoRevision}=require('../services/revisionRegistro');
 const { accesoMipyme } = require('../services/accesoMipyme');
 const { pendientesActivo, limpiarIA } = require('../services/fveEstimacionesIA');
 const { buscarReferencias } = require('../services/fveBusquedaOrquestadorIA');
@@ -10,7 +11,7 @@ const textoSeguro = e => e?.code==='GEMINI_KEY_MISSING' ? 'La API no tiene confi
   'No fue posible completar la busqueda web con IA. Intenta nuevamente y revisa el servidor.';
 function createHandlers(db=pool, acceso=accesoMipyme, investigar=buscarReferencias) {
   async function consultarBase(id, usuario) {
-    const r=await db.query(`SELECT id_activo,id_mipyme,nombre,tipo,marca,modelo,descripcion,datos,estado
+    const r=await db.query(`SELECT id_activo,id_mipyme,nombre,tipo,marca,modelo,descripcion,datos,estado,xmin::text AS revision_registro
       FROM public.activo WHERE id_activo=$1 AND estado IS DISTINCT FROM 'eliminado'`,[id]);
     if (!r.rowCount) return {status:404,error:'Activo no encontrado'};
     const a=r.rows[0];
@@ -32,6 +33,8 @@ function createHandlers(db=pool, acceso=accesoMipyme, investigar=buscarReferenci
   async function investigarActivo(req,res) {
     const id=entero(req.params.id), usuario=entero(req.user?.id_usuario);
     if(!id||!usuario) return res.status(400).json({error:'Identificador invalido'});
+    const solicitada=req.body?.revision_registro;
+    if (solicitada !== undefined && !revisionValida(solicitada)) return revisionInvalida(res);
     const traza=crearTrazaReferencias(id,usuario);
     let d;
     try { d=await consultarBase(id,usuario);
@@ -39,6 +42,7 @@ function createHandlers(db=pool, acceso=accesoMipyme, investigar=buscarReferenci
         traza('SOLICITUD_RECHAZADA',{estado_http:d.status,razon:d.error});
         return res.status(d.status).json({error:d.error});
       }
+      if (!validarRevision(d.a.revision_registro, solicitada)) return conflictoRevision(res);
       const campos=d.evaluacion.campos_busqueda;
       traza('ESTADO_TECNICO',{
         id_mipyme:d.a.id_mipyme,
@@ -89,8 +93,8 @@ function createHandlers(db=pool, acceso=accesoMipyme, investigar=buscarReferenci
       const cliente=await db.connect();
       try {
         await cliente.query('BEGIN');
-        const now=await cliente.query(`SELECT id_mipyme,datos,estado FROM public.activo WHERE id_activo=$1 FOR UPDATE`,[id]);
-        if(!now.rowCount || now.rows[0].id_mipyme!==d.a.id_mipyme || now.rows[0].estado==='eliminado') {
+        const now=await cliente.query(`SELECT id_mipyme,datos,estado,xmin::text AS revision_registro FROM public.activo WHERE id_activo=$1 FOR UPDATE`,[id]);
+        if(!now.rowCount || now.rows[0].id_mipyme!==d.a.id_mipyme || now.rows[0].estado==='eliminado' || now.rows[0].revision_registro!==d.a.revision_registro) {
           await cliente.query('ROLLBACK');
           traza('GUARDADO_CANCELADO',{motivo:'ACTIVO_MODIFICADO_DURANTE_BUSQUEDA'});
           return res.status(409).json({error:'El activo cambio durante la busqueda. Actualiza la pantalla.'});
@@ -103,12 +107,15 @@ function createHandlers(db=pool, acceso=accesoMipyme, investigar=buscarReferenci
           busqueda_web_confirmada:true,
           consultas:Array.isArray(raw.consultas)?raw.consultas:[],
           campos:{...objeto(anteriores.campos),...candidatos}};
-        await cliente.query(`UPDATE public.activo SET datos=$1,updated_at=now(),updated_by=$2 WHERE id_activo=$3`,
-          [JSON.stringify({...previous,fve_estimaciones_ia:nuevo}),usuario,id]);
+        const updated=await cliente.query(`UPDATE public.activo SET datos=$1,updated_at=now(),updated_by=$2 WHERE id_activo=$3 AND xmin::text=$4 RETURNING xmin::text AS revision_registro`,
+          [JSON.stringify({...previous,fve_estimaciones_ia:nuevo}),usuario,id,d.a.revision_registro]);
+        if (updated.rows.length !== 1) { await cliente.query('ROLLBACK'); return conflictoRevision(res); }
+        const nuevaRevision=updated.rows[0].revision_registro;
+        if (!revisionValida(nuevaRevision)) throw Error('Revision de registro no disponible');
         await cliente.query('COMMIT');
         traza('FIN_GUARDADO',{resultado:'OK',campos_guardados:Object.keys(candidatos),
           advertencia:'Los valores no son mediciones verificadas'});
-        return res.json({guardado:true,estimaciones:nuevo, reporte_busqueda, faltantes:d.evaluacion.faltantes,
+        return res.json({guardado:true,revision_registro:nuevaRevision,estimaciones:nuevo, reporte_busqueda, faltantes:d.evaluacion.faltantes,
           advertencia:'Estimaciones de IA sin verificar. No reemplazan mediciones ni habilitan elegibilidad.'});
       } catch(e){try{await cliente.query('ROLLBACK');}catch(_){}throw e;}
       finally{cliente.release();}

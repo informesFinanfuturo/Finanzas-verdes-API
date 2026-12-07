@@ -1,9 +1,7 @@
 'use strict';
-const fs=require('node:fs');
-const path=require('node:path');
 const {evaluarEvidencia}=require('./fveCrawlerEvidenciaIA');
 const {ESTIMABLES}=require('./fveEstimacionesIA');
-const PROMPT_PATH=path.resolve(__dirname,'../config/PROMPT_ANALISIS_CRAWLER.txt');
+const { construirCrawler } = require('../config/prompts/catalogoPrompts');
 const tr=(f,e,d={})=>{try{f?.(e,d);}catch(_){}};
 // FVE_CRAWLER_ESTABILIDAD_V2: solo fallos transitorios de red, tiempo y servicio admiten reintento.
 function esFalloTransitorio(error){
@@ -50,8 +48,7 @@ async function analizarDocumentos(activo,campos,web,trace,opciones={}){
     tipo:String(activo?.tipo||'').slice(0,80),marca:String(activo?.marca||'').slice(0,75),
     modelo:String(activo?.modelo||'').slice(0,80),
     campos_solicitados:campos,unidades_solicitadas:Object.fromEntries(campos.map(c=>[c,ESTIMABLES[c]?.unidad||null]))};
-  const prompt=fs.readFileSync(PROMPT_PATH,'utf8');
-  const pedido=prompt+'\nCONTEXTO:\n'+JSON.stringify(contexto)+'\nEVIDENCIA_WEB_RECUPERADA:\n'+JSON.stringify(docs);
+  const pedido=construirCrawler(contexto,docs);
   const t=Date.now();
   tr(trace,'CRAWLER_IA_INICIO',{modelo,api:'models.generateContent',busqueda_google:'NO',
     documentos_entregados:docs.length,urls:docs.map(d=>d.url),caracteres_contexto:pedido.length});
@@ -111,3 +108,4 @@ async function analizarDocumentos(activo,campos,web,trace,opciones={}){
     proveedor:'crawler_interno',motivo:aceptadas.length?'OK':'CRAWLER_SIN_REFERENCIAS_VALIDAS'};
 }
 module.exports={analizarDocumentos,generar,parsear,textoRespuesta};
+

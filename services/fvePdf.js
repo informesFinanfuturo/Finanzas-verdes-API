@@ -31,23 +31,6 @@ function fechaDocumento(valor) {
   return new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric',
     timeZone: 'America/Bogota' }).format(d);
 }
-function estadoAmbiental(estado) {
-  switch (texto(estado).trim().toLowerCase()) {
-    case 'elegible': return 'Elegible seg\u00fan evaluaci\u00f3n ambiental registrada';
-    case 'no_elegible': return 'No elegible seg\u00fan evaluaci\u00f3n registrada';
-    case 'fuera_alcance': return 'Fuera del alcance de la evaluaci\u00f3n actual';
-    case 'pendiente_validacion': return 'Pendiente de validaci\u00f3n ambiental';
-    default: return 'Evaluaci\u00f3n pendiente de informaci\u00f3n t\u00e9cnica';
-  }
-}
-function ahorroSustentado(linea) {
-  const val = Number(linea.ahorro_estimado_anual);
-  if (texto(linea.estado_ambiental).toLowerCase() !== 'elegible' ||
-      linea.ahorro_estimado_anual == null || !Number.isFinite(val) || val <= 0 ||
-      !texto(linea.unidad_ahorro).trim()) return '';
-  const unidad = texto(linea.unidad_ahorro).trim().replace(/\/anio$/i, '/a\u00f1o');
-  return `Ahorro t\u00e9cnico estimado, no verificado: ${val.toLocaleString('es-CO', {maximumFractionDigits: 3})} ${unidad}`;
-}
 function construirHtmlPropuesta(propuesta) {
   if (!propuesta || typeof propuesta !== 'object') throw new Error('Propuesta no v\u00e1lida');
   const d = propuesta.detalle || propuesta;
@@ -60,16 +43,24 @@ function construirHtmlPropuesta(propuesta) {
   const fecha = fechaDocumento(d.fecha_corte || propuesta.created_at);
   const unidades = lineas.reduce((acc, l) => acc + (nSeguro(l.cantidad) || 0), 0);
   const numero = lineas.length;
-  const resumen = numero === 1
-    ? `Como parte del proceso de Finanzas Verdes se propone reemplazar el equipo registrado como <strong>${html(lineas[0].activo_nombre || 'activo del diagn\u00f3stico')}</strong>. Se presenta el producto seleccionado, su proveedor, la inversi\u00f3n y la evaluaci\u00f3n ambiental disponible.`
-    : `Como parte del proceso de Finanzas Verdes se proponen intervenciones sobre <strong>${numero} equipos del diagn\u00f3stico</strong>. El documento resume los productos elegidos, sus proveedores, el valor de la inversi\u00f3n y las evaluaciones ambientales disponibles.`;
+  const clas=d.clasificacion_inversion;
+  const clasificada=clas?.version==='FVE-INVERSION-SV3-1.0.0';
+  const nombreTipo=l=>({reemplazo:'Reemplazo',expansion:'Expansión',complementario:'Costo complementario',no_verde:'Producto no verde'})[l.tipo_linea]??'Equipo';
+  const resumen = clasificada
+    ? 'La propuesta detalla los productos y costos seleccionados para el establecimiento, diferenciando los equipos verdes, los complementos necesarios y los productos no verdes.'
+    : numero === 1
+    ? `Como parte del proceso de Finanzas Verdes se propone reemplazar el equipo registrado como <strong>${html(lineas[0].activo_nombre || 'activo del diagn\u00f3stico')}</strong>. Se presenta el producto seleccionado, su proveedor y la inversi\u00f3n.`
+    : `Como parte del proceso de Finanzas Verdes se proponen intervenciones sobre <strong>${numero} equipos del diagn\u00f3stico</strong>. El documento resume los productos elegidos, sus proveedores y el valor de la inversi\u00f3n.`;
 
   const filas = lineas.map(l => {
     const cant = nSeguro(l.cantidad);
     const unitario = nSeguro(l.precio_unitario);
     const sub = nSeguro(l.subtotal);
     const proveedor = texto(l.proveedor_nombre).trim();
-    return `<tr><td><strong>${html(l.activo_nombre || 'Equipo sin nombre')}</strong></td>
+    return `<tr><td><strong>${html(clasificada?nombreTipo(l):l.activo_nombre || 'Equipo sin nombre')}</strong>
+      ${clasificada&&l.tipo_linea==='reemplazo'?`<div class="small">${html(l.activo_nombre)}</div>`:''}
+      ${clasificada&&l.espacio_instalacion?`<div class="small">Espacio: ${html(l.espacio_instalacion)}</div>`:''}
+      ${clasificada&&l.tipo_linea==='complementario'?`<div class="small">Asociado a: ${html(lineas.find(x=>x.clave_linea===l.vinculo_verde)?.producto_nombre??'')}</div>`:''}</td>
       <td><strong>${html(l.producto_nombre || 'Producto sin nombre')}</strong>
         ${proveedor ? `<div class="small">Proveedor: ${html(proveedor)}</div>` : ''}</td>
       <td>${cant === null ? 'Por confirmar' : cant}</td>
@@ -77,13 +68,39 @@ function construirHtmlPropuesta(propuesta) {
         <div class="small">Unitario: ${html(formatoPesos(unitario))}</div></td></tr>`;
   }).join('\n');
 
-  const lineasAmbientales = lineas.map((l, i) => {
-    const ahorro = ahorroSustentado(l);
-    const estado = estadoAmbiental(l.estado_ambiental);
-    return `<p><span class="label-inline">${html(l.activo_nombre || `Equipo ${i + 1}`)}:</span>
-      ${html(estado)}.${ahorro ? `<br>${html(ahorro)}.` : ''}</p>`;
-  }).join('\n');
-
+  const clasificacionHtml=clasificada?`<section class="section"><h2>Clasificación de la inversión</h2>
+    <table aria-label="Clasificación proyectada"><tbody>
+      <tr><td>Activos verdes elegibles</td><td class="money">${html(formatoPesos(clas.activos_verdes))}</td></tr>
+      <tr><td>Costos complementarios</td><td class="money">${html(formatoPesos(clas.costos_complementarios))}</td></tr>
+      <tr><td>Productos no verdes</td><td class="money">${html(formatoPesos(clas.activos_no_verdes))}</td></tr>
+      </tbody></table><div class="total"><span>Componente verde potencial</span><strong>${html(formatoPesos(clas.componente_verde_potencial))}</strong></div>
+      <p>Clasificación proyectada de la propuesta, no cartera verde verificada. La compra se verificará con la factura del proveedor.</p></section>`:'';
+  const ahorroTotal=d.resumen?.ahorro_economico_mensual;
+  const hayReemplazos=clasificada&&lineas.some(l=>l.tipo_linea==='reemplazo');
+  const totalDisponible=typeof ahorroTotal==='number'&&Number.isFinite(ahorroTotal);
+  // FVE: una sola referencia por recurso, sin repetir la evaluación por activo.
+  const referenciasAhorro=totalDisponible&&hayReemplazos?[
+    ['energia','Energía','kWh'],['agua','Agua','m³']
+  ].flatMap(([recurso,etiqueta,unidad])=>{
+    if(!lineas.some(l=>l.tipo_linea==='reemplazo'&&l.ra07?.[recurso]))return [];
+    const t=d.referencias_facturas_v3?.tarifas?.[recurso];
+    if(typeof t?.valor!=='number'||!Number.isFinite(t.valor)||t.valor<=0||!/^\d{4}-(0[1-9]|1[0-2])$/.test(t.mes_referencia??''))return [];
+    return [`${etiqueta}: $ ${t.valor.toLocaleString('es-CO',{maximumFractionDigits:6})}/${unidad} (${t.mes_referencia})`];
+  }):[];
+  const publicacionRA05=require('./fvePublicacionRA05');
+  const pendientesRA05=publicacionRA05.pendientes(d.control_ra05??d.validacion_emision?.ra05);
+  const ahorroHtmlNormal=hayReemplazos?`<section class="section"><h2>Ahorro económico mensual estimado</h2>
+    <div class="total"><span>Reemplazos seleccionados</span><strong>${html(totalDisponible?'$ '+ahorroTotal.toLocaleString('es-CO',{maximumFractionDigits:2}):'No disponible')}</strong></div>
+    <p>${totalDisponible?'Estimación, no ahorro verificado.':'No se presenta un total cuando faltan consumos o tarifas necesarios.'}${referenciasAhorro.length?` ${html(referenciasAhorro.join(' · '))}.`:''}</p></section>`:'';
+  const ahorroHtml=hayReemplazos&&pendientesRA05.length?`<section class="section"><h2>Ahorro económico mensual estimado</h2>
+    ${[['energia','Energía'],['agua','Agua']].map(([r,label])=>{
+      const a=d.validacion_emision?.ra07?.[r];
+      if(pendientesRA05.includes(r))return `<p><strong>${label}:</strong> ${html(publicacionRA05.MENSAJE)}.</p>`;
+      if(a?.estado==='no_aplica')return '';
+      const monto=a?.estado==='calculado'&&typeof a.ahorro_cop_mes==='number'&&Number.isFinite(a.ahorro_cop_mes)?'$ '+a.ahorro_cop_mes.toLocaleString('es-CO',{maximumFractionDigits:2}):'No disponible';
+      const tecnico=publicacionRA05.metricasPublicables(d.resumen,d.control_ra05??d.validacion_emision?.ra05)[r==='energia'?'reduccion_energia':'reduccion_agua'];
+      return `<p><strong>${label}:</strong> ${html(monto)} / mes${typeof tecnico==='number'?` · ${html(tecnico.toLocaleString('es-CO',{maximumFractionDigits:6}))} ${r==='energia'?'kWh':'m³'}/mes`:''}.</p>`;
+    }).join('')}<p>Estimación, no ahorro verificado. No se presenta el ahorro total combinado mientras exista un recurso pendiente de validación técnica.</p></section>`:ahorroHtmlNormal;
   const observacion = texto(d.observacion).trim();
   const observacionesHtml = observacion
     ? `<section class="section observaciones"><h2>Observaciones registradas</h2><p>${html(observacion)}</p></section>` : '';
@@ -97,15 +114,29 @@ function construirHtmlPropuesta(propuesta) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light"><title>Propuesta de inversi\u00f3n - ${html(empresa)}</title>
-    <style>${cssAprobado}</style></head>
-    <body><main class="sheet">
+    <style>${cssAprobado}
+    @media print {
+      .sheet.ra05-compacta .head { min-height: 0; }
+      .sheet.ra05-compacta .accent { margin: 7px 0 12px; }
+      .sheet.ra05-compacta .subtitle { margin-bottom: 12px; }
+      .sheet.ra05-compacta .metadata { padding: 8px 0; margin-bottom: 13px; }
+      .sheet.ra05-compacta .overview { margin-bottom: 14px; }
+      .sheet.ra05-compacta .section { margin-bottom: 11px; }
+      .sheet.ra05-compacta h2 { margin-bottom: 6px; }
+      .sheet.ra05-compacta table { margin-top: 6px; }
+      .sheet.ra05-compacta th { padding-top: 6px; padding-bottom: 6px; }
+      .sheet.ra05-compacta td { padding-top: 7px; padding-bottom: 7px; }
+      .sheet.ra05-compacta .small { margin-top: 3px; }
+      .sheet.ra05-compacta .total { padding-top: 7px; }
+    }</style></head>
+    <body><main class="sheet${clasificada&&pendientesRA05.length&&numero<=2&&!observacion?' ra05-compacta':''}">
       <header class="head"><img class="logo" alt="Finanfuturo" src="${logoDataUri}">
         <div class="head-right"><strong>FINANZAS VERDES</strong>
           Propuesta comercial<br>Documento para revisi\u00f3n</div></header>
       <hr class="accent">
       <div class="eyebrow">Propuesta comercial ambiental</div>
       <h1>Propuesta de inversi\u00f3n</h1>
-      <p class="subtitle">Una alternativa concreta para la renovaci\u00f3n de equipos de la empresa.</p>
+      <p class="subtitle">${clasificada?'Una alternativa de inversión para la renovación y crecimiento del establecimiento.':'Una alternativa concreta para la renovaci\u00f3n de equipos de la empresa.'}</p>
       <div class="metadata">
         <div><span class="meta-label">Empresa</span><div class="meta-value">${html(empresa)}</div></div>
         <div><span class="meta-label">Proceso</span><div class="meta-value">${footerId}</div></div>
@@ -115,22 +146,17 @@ function construirHtmlPropuesta(propuesta) {
       <section class="overview"><div class="copy"><h2>Resumen</h2><p>${resumen}</p></div>
         <div class="amount"><div class="title">Inversi\u00f3n total estimada</div>
           <div class="value">${html(formatoPesos(d.total_inversion))}</div>
-          <div class="desc">${numero} reemplazo${numero === 1 ? '' : 's'} propuesto${numero === 1 ? '' : 's'} &middot; ${unidades} unidad${unidades === 1 ? '' : 'es'}</div></div>
+          <div class="desc">${numero} ${clasificada?(numero===1?'línea de inversión':'líneas de inversión'):`reemplazo${numero === 1 ? '' : 's'} propuesto${numero === 1 ? '' : 's'}`} &middot; ${unidades} unidad${unidades === 1 ? '' : 'es'}</div></div>
       </section>
-      <section class="section"><h2>Reemplazos propuestos</h2>
+      <section class="section"><h2>${clasificada?'Productos y costos propuestos':'Reemplazos propuestos'}</h2>
         <table aria-label="Detalle de la inversi\u00f3n"><thead><tr>
-          <th style="width:26%">Equipo actual</th><th style="width:41%">Producto seleccionado</th>
+          <th style="width:26%">${clasificada?'Intervención':'Equipo actual'}</th><th style="width:41%">Producto seleccionado</th>
           <th style="width:10%">Cant.</th><th style="width:23%">Valor (COP)</th>
         </tr></thead><tbody>${filas}</tbody></table>
         <div class="total"><span>Total estimado de la propuesta</span>
           <strong>${html(formatoPesos(d.total_inversion))}</strong></div></section>
-      <div class="mini-rule"></div><div class="twocol">
-        <section class="section"><h2>Evaluaci\u00f3n ambiental</h2>${lineasAmbientales}
-          <p>Las estimaciones no equivalen a ahorros verificados ni a certificaciones ambientales.</p></section>
-        <section class="section"><h2>Condiciones</h2>
-          <p>Los precios provienen del cat\u00e1logo consultado y est\u00e1n sujetos a confirmaci\u00f3n de disponibilidad.</p>
-          <p>Los servicios y costos no incluidos expresamente requieren validaci\u00f3n adicional. Este documento no constituye aprobaci\u00f3n de cr\u00e9dito.</p>
-        </section></div>
+      ${clasificacionHtml}
+      ${ahorroHtml}
       ${observacionesHtml}
       </main></body></html>`;
 }

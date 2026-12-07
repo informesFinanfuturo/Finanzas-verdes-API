@@ -1,6 +1,9 @@
 'use strict';
 // FVE_ALTERNATIVA_TRAZABLE_V1
 const { resolverSugerencia } = require('./diagnosticoSugerenciaCatalogo');
+const {clasificarActivo} = require('./fveClasificacionActivo');
+const {CODIGO_POR_CLASE} = require('./fveCategoriasSV3');
+const {tipoActivo,compatibilidadRefrigeracion} = require('./fveRefrigeracionSV3');
 
 // Clasificacion conservadora. No equiparar categorias comerciales generales
 // con dispositivos concretos si el nombre del producto no lo respalda.
@@ -12,7 +15,15 @@ function normalizar(valor) {
 function claseActivo(activo) {
   const tipo = normalizar(activo?.tipo);
   const nombre = normalizar(activo?.nombre);
-  const s = `${nombre} ${tipo}`;
+  // La categoria combinada no convierte una vitrina caliente en un microondas.
+  const t = tipo === 'microondas y vitrinas calientes' ? '' : tipo;
+  const s = `${nombre} ${t}`;
+  if (/calentador(?:es)? de agua|termotanques?/.test(s)) return 'calentador';
+  if (/extractor(?:es)?/.test(s)) return 'extractor';
+  if (/batidoras?/.test(nombre)) return 'batidora';
+  if (/molinos?/.test(nombre)) return 'molino';
+  if (/batidoras?/.test(tipo) && !/molinos?/.test(tipo)) return 'batidora';
+  if (/molinos?/.test(tipo) && !/batidoras?/.test(tipo)) return 'molino';
   if (/microondas/.test(s)) return 'microondas';
   if (/lavavajillas|lava vajillas/.test(s)) return 'lavavajillas';
   if (/reductor(?:es)? de caudal|aireador/.test(s)) return 'reductor';
@@ -21,13 +32,19 @@ function claseActivo(activo) {
   if (/secadoras?/.test(s)) return 'secadora';
   if (/lavadoras?/.test(s)) return 'lavadora';
   if (/aires? acondicionados?|minisplit|mini split/.test(s)) return 'aire';
-  if (/ventiladores?/.test(s)) return 'ventilador';
-  if (/congeladores?|freezers?/.test(s)) return 'congelador';
-  if (/neveras?|refrigeradores?|refrigeracion|frigorificos?/.test(s)) return 'nevera';
-  if (/vitrinas?/.test(s)) return 'vitrina';
+  if (/ventilador(?:es)?/.test(s)) return 'ventilador';
+  if (/\b(?:neveras?|refrigerador(?:es)?|frigorificos?)\b/.test(nombre)) return 'nevera';
+  if (/congelador(?:es)?|freezers?/.test(nombre)) return 'congelador';
+  if (/neveras?|refrigerador(?:es)?|refrigeracion|frigorificos?/.test(s)) return 'nevera';
+  if (/congelador(?:es)?|freezers?/.test(s)) return 'congelador';
+  if (/vitrinas?/.test(s)) {
+    if (/refriger|enfriad|congelad|\bfria\b/.test(s)) return 'nevera';
+    if (/caliente|termic|calentad/.test(s)) return 'vitrina_caliente';
+    return 'vitrina';
+  }
   if (/iluminacion|luminarias?|bombillos?|lamparas?|focos? led/.test(s)) return 'iluminacion';
   if (/hornos?/.test(s)) return 'horno';
-  if (/televisores?|\btv\b|pantallas? de tv/.test(s)) return 'televisor';
+  if (/televisor(?:es)?|\btv\b|pantallas? de tv/.test(s)) return 'televisor';
   if (/cafeteras?/.test(s)) return 'cafetera';
   if (/licuadoras?/.test(s)) return 'licuadora';
   return null;
@@ -36,7 +53,7 @@ function claseActivo(activo) {
 const especificos = new Set([
   'nevera','congelador','aire','ventilador','microondas','horno','lavadora',
   'secadora','sanitario','griferia','reductor','iluminacion','lavavajillas',
-  'televisor','cafetera','licuadora','vitrina'
+  'televisor','cafetera','licuadora','vitrina','vitrina_caliente','calentador','extractor','batidora','molino'
 ]);
 
 function claseProducto(item) {
@@ -45,6 +62,7 @@ function claseProducto(item) {
   // Las clasificaciones de la ficha de producto tienen prioridad si son
   // especificas; 'Electrodomestico' necesita informacion en el nombre.
   if (/\bservicio\b|\binstalacion\b|\bmantenimiento\b/.test(tipo)) return null;
+  if (/\b(?:soportes?|proyector(?:es)?|repuestos?|accesorios?|controles? remotos?)\b/.test(nombre)) return null;
   const desdeNombre = claseActivo({nombre, tipo:''});
   if (desdeNombre) return desdeNombre;
   const desdeTipo = claseActivo({nombre:'', tipo});
@@ -53,9 +71,14 @@ function claseProducto(item) {
 }
 
 function alternativasCompatibles(activo, items) {
-  const categoria = claseActivo(activo);
-  if (!categoria) return [];
-  return items.filter(item => claseProducto(item) === categoria);
+  const codigo=clasificarActivo(activo?.tipo,activo?.nombre),categoria = claseActivo(activo);
+  if (!codigo || CODIGO_POR_CLASE[categoria]!==codigo) return [];
+  return items.filter(item => {
+    if(claseProducto(item)!==categoria)return false;
+    if(categoria==='horno'&&/\b(?:gas|glp)\b/.test(normalizar(item?.nombre)))return false;
+    if(codigo==='NEVERAS_REFRIGERACION')return compatibilidadRefrigeracion(activo,item).compatible;
+    return true;
+  });
 }
 
 const idValido = value => {
@@ -90,10 +113,11 @@ function crearObtenerAlternativas({ db, accesoMipyme }) {
         return res.status(404).json({error: 'Activo no incluido en el diagnóstico'});
       }
       const activo = await db.query(`
-        SELECT id_activo, id_mipyme, nombre, tipo, marca, modelo, cantidad
-        FROM public.activo
-        WHERE id_activo = $1 AND id_mipyme = $2
-          AND estado IS DISTINCT FROM 'eliminado'
+        SELECT a.id_activo, a.id_mipyme, a.nombre, a.tipo, a.marca, a.modelo, a.cantidad, a.datos, c.datos_tecnicos
+        FROM public.activo a LEFT JOIN public.fve_activo_caracterizacion c ON c.id_activo=a.id_activo
+          AND c.codigo_taxonomia='NEVERAS_REFRIGERACION'
+        WHERE a.id_activo = $1 AND a.id_mipyme = $2
+          AND a.estado IS DISTINCT FROM 'eliminado'
       `, [idActivo, idMipyme]);
       if (!activo.rowCount) {
         // Diagnosticos antiguos pueden contener un ID de activo que no
@@ -106,10 +130,14 @@ function crearObtenerAlternativas({ db, accesoMipyme }) {
         return res.status(409).json(pendiente || {error:'No se pudo verificar la referencia del activo.'});
       }
       const actual = activo.rows[0];
+      const {datos: _datosInternos,datos_tecnicos:_tecnicosInternos,...activoPublico}=actual;
       const categoria = claseActivo(actual);
-      if (!categoria) {
+      if (clasificarActivo(actual.tipo,actual.nombre)==='NEVERAS_REFRIGERACION'&&!tipoActivo(actual)) {
+        return res.status(200).json({activo:activoPublico,alternativas:[],aviso:'Clasificación técnica de refrigeración pendiente.'});
+      }
+      if (!categoria||!clasificarActivo(actual.tipo,actual.nombre)) {
         return res.status(200).json({
-          activo: actual, alternativas: [],
+          activo: activoPublico, alternativas: [],
           aviso: 'El tipo de activo requiere clasificacion especifica para comparar productos.'
         });
       }
@@ -130,6 +158,7 @@ function crearObtenerAlternativas({ db, accesoMipyme }) {
         const { nombre_proveedor: nombreProveedor, ...campos } = item;
         return {
           ...campos,
+          ...require('./fveCategoriaProductoSV3').clasificarProducto(item),
           proveedor: {id_proveedor: item.id_proveedor, nombre: nombreProveedor}
         };
       });
@@ -151,8 +180,15 @@ function crearObtenerAlternativas({ db, accesoMipyme }) {
           origen_recomendacion: sugerencia.origen,
         };
       });
+      // Only new V3 diagnostics use the new engine; historical diagnostics stay unchanged.
+      let resultado = alternativasConProyeccion;
+      if (metricas?.version_motor_diagnostico === 'HORECA-V3-2026-11-19') {
+        const motor = require('./diagnosticoEvaluacionV3');
+        const contexto = await motor.cargarContexto(db,idMipyme,[idActivo]);
+        resultado = alternativasConProyeccion.map(p => ({...p,...motor.evaluarProducto(contexto,idActivo,p)}));
+      }
       return res.status(200).json({
-        activo: actual, alternativas: alternativasConProyeccion, sugerencia_ia: sugerencia
+        activo: activoPublico, alternativas: resultado, sugerencia_ia: sugerencia
       });
     } catch (err) {
       console.error('Error consultar alternativas de diagnóstico:', err);
