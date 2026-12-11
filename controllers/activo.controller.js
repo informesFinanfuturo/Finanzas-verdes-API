@@ -43,7 +43,8 @@ async function createActivo(req, res) {
       });
     }
 
-    const categoriaOficial = tipoOficial(tipo,nombre);
+    const provisional = nombre === 'Pendiente de identificar' && tipo === 'Pendiente de identificar';
+    const categoriaOficial = provisional ? 'Pendiente de identificar' : tipoOficial(tipo,nombre);
     if (!categoriaOficial) return res.status(422).json({error:'Selecciona una categoría del piloto de Sentido Verde.'});
     const idMipyme = Number(id_mipyme);
 
@@ -1015,9 +1016,36 @@ async function analizarActivo(req, res) {
     );
 
     // ✅ 9. Conservar lo ya registrado y solo completar faltantes
-    const finalNombre = hasValue(activo.nombre) ? activo.nombre : iaNombre;
-
-    const finalTipo = hasValue(activo.tipo) ? activo.tipo : iaTipo;
+    const nombrePendiente = activo.nombre === 'Pendiente de identificar';
+    const tipoPendiente = activo.tipo === 'Pendiente de identificar';
+    const finalNombre = nombrePendiente && iaNombre ? iaNombre : activo.nombre;
+    // No se acepta una categoría inventada por la IA: solo catálogo oficial.
+    const normalizarCategoriaIA = valor => String(valor || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const categoriaExplicita = iaTipo ? tipoOficial(iaTipo, iaNombre || '') : null;
+    const etiqueta = normalizarCategoriaIA(iaTipo || iaNombre);
+    const nombresOficiales = [
+      ['Neveras y refrigeración', /^(nevera|refrigerador|congelador|refrigeracion)\b/],
+      ['Aires acondicionados', /^aire acondicionado\b/],
+      ['Luminarias', /^(luminaria|bombilla|lampara|tubo led)\b/],
+      ['Hornos eléctricos', /^horno electrico\b/],
+      ['Lavadoras', /^lavadora\b/],
+      ['Secadoras', /^secadora\b/],
+      ['Calentadores de agua', /^calentador de agua\b/],
+      ['Televisores', /^(televisor|television)\b/],
+      ['Microondas y vitrinas calientes', /^(microondas|vitrina caliente)\b/],
+      ['Extractores', /^extractor\b/],
+      ['Ventiladores', /^ventilador\b/],
+      ['Batidoras y molinos', /^(batidora|molino)\b/],
+      ['Sanitarios', /^(sanitario|inodoro)\b/],
+      ['Grifería', /^(griferia|grifo|llave de agua)\b/],
+      ['Reductores de caudal', /^(reductor de caudal|aireador)\b/],
+      ['Lavavajillas industrial', /^lavavajillas\b/],
+    ];
+    const categoriaDetectada = categoriaExplicita ||
+      nombresOficiales.find(([nombre, patron]) => patron.test(etiqueta))?.[0] || null;
+    const finalTipo = tipoPendiente && categoriaDetectada
+      ? categoriaDetectada : activo.tipo;
 
     const finalMarca =
       hasValue(iaMarca)
