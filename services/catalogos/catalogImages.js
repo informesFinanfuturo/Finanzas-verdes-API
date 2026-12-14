@@ -151,13 +151,13 @@ async function saveProduct(db,id,p,{fetch=download,decode=rasterize}={}){
   if(!write.rowCount){const still=await db.query(`SELECT 1 FROM public.catalogo_imagen_externa e JOIN public.item_catalogo i ON i.id_item=e.id_item AND i.url_origen=e.url_producto JOIN public.catalogo_imagen_fuente f ON f.id_proveedor=i.id_proveedor AND f.autorizado WHERE i.id_proveedor=$1 AND i.url_origen=$2 AND i.estado='activo'`,[id,p.url]);if(!still.rowCount)return {estado:'registro_no_vigente',cantidad:0};}
   return {estado:failures?'parcial':'recuperada',cantidad:files.length};
 }
-// URL references are a separate mode, initially limited to Comercial Caldas.
+// URL references store public product image links.
 // No HTTP image request, image decoder or bytea is used in this path.
-function referenceEnabled(id){return Number(id)===6;}
+function referenceEnabled(id){return Number(id)===5||Number(id)===6;}
 const REFERENCE_WRITE_SQL=`INSERT INTO public.catalogo_imagen_referencia AS r(id_item,url_producto,urls,actualizado_en)
  SELECT i.id_item,i.url_origen,$3::text[],now()
  FROM public.item_catalogo i JOIN public.proveedor p ON p.id_proveedor=i.id_proveedor AND p.estado='activo'
- WHERE i.id_proveedor=$1 AND i.id_proveedor=6 AND i.url_origen=$2 AND i.estado='activo'
+ WHERE i.id_proveedor=$1 AND i.url_origen=$2 AND i.estado='activo'
  ON CONFLICT (id_item) DO UPDATE SET url_producto=EXCLUDED.url_producto,urls=EXCLUDED.urls,actualizado_en=now()
  WHERE (r.url_producto,r.urls) IS DISTINCT FROM (EXCLUDED.url_producto,EXCLUDED.urls)`;
 async function saveReference(db,id,p){
@@ -167,10 +167,10 @@ async function saveReference(db,id,p){
  if(!urls.length)return {estado:'sin_imagen',cantidad:0};
  // Keep every previous valid reference for the same product, up to the existing limit.
  // New verified links take priority; no empty/failed crawl deletes old data.
- const previous=(await db.query(`SELECT r.urls FROM public.catalogo_imagen_referencia r JOIN public.item_catalogo i ON i.id_item=r.id_item AND i.url_origen=r.url_producto WHERE i.id_proveedor=6 AND i.url_origen=$1`,[p.url])).rows[0];
+ const previous=(await db.query(`SELECT r.urls FROM public.catalogo_imagen_referencia r JOIN public.item_catalogo i ON i.id_item=r.id_item AND i.url_origen=r.url_producto WHERE i.id_proveedor=$2 AND i.url_origen=$1`,[p.url,id])).rows[0];
  const merged=normalizeCandidates([...urls,...(Array.isArray(previous?.urls)?previous.urls:[])],id,p.url);
  const w=await db.query(REFERENCE_WRITE_SQL,[id,p.url,merged]);
- if(!w.rowCount){const found=await db.query(`SELECT 1 FROM public.catalogo_imagen_referencia r JOIN public.item_catalogo i ON i.id_item=r.id_item AND i.url_origen=r.url_producto JOIN public.proveedor p ON p.id_proveedor=i.id_proveedor AND p.estado='activo' WHERE i.id_proveedor=6 AND i.url_origen=$1 AND i.estado='activo'`,[p.url]);if(!found.rowCount)return {estado:'registro_no_vigente',cantidad:0};}
+ if(!w.rowCount){const found=await db.query(`SELECT 1 FROM public.catalogo_imagen_referencia r JOIN public.item_catalogo i ON i.id_item=r.id_item AND i.url_origen=r.url_producto JOIN public.proveedor p ON p.id_proveedor=i.id_proveedor AND p.estado='activo' WHERE i.id_proveedor=$2 AND i.url_origen=$1 AND i.estado='activo'`,[p.url,id]);if(!found.rowCount)return {estado:'registro_no_vigente',cantidad:0};}
  return {estado:w.rowCount?'referencias_guardadas':'sin_cambios',cantidad:merged.length};
 }
 async function refreshReferences(db,id,products){

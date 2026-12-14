@@ -24,8 +24,7 @@ const SOURCES = [
     procesar: procesarFichasPorLotesAPowerAutomate
   },
 ];
-// The shared manual and scheduled coordinator excludes the paused provider.
-const ACTIVE_SOURCES = SOURCES.filter(s => s.id !== 5);
+const ACTIVE_SOURCES = SOURCES;
 const totals = () => ({
   encontrados: 0,
   creados: 0,
@@ -196,8 +195,7 @@ function reporte(inicio, proveedores, estado, fin = null, totalFuentes = SOURCES
   };
 }
 
-//function crearSincronizador({ db = pool, sources = ACTIVE_SOURCES, images } = {}) {
-function crearSincronizador({db=pool,sources=SOURCES.filter(s=>s.id!==5)}={}){
+function crearSincronizador({db=pool,sources=ACTIVE_SOURCES,images}={}){
   // Tests can inject the image service; commercial synchronization stays independent.
   const getImages = () => images ?? (db === pool ? require('./catalogImages') : null);
 

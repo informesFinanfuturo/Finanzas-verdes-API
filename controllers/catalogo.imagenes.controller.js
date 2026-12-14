@@ -3,10 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const pool = require('../db');
 const {isAdministrator} = require('../services/adminPolicy');
-const {MAX_FULL,MAX_THUMB,normalizeCandidates,productUrl} = require('../services/catalogos/catalogImages');
+const {MAX_FULL,MAX_THUMB,normalizeCandidates,productUrl,referenceEnabled} = require('../services/catalogos/catalogImages');
 const VISIBLE=`i.id_item=$1 AND ((i.disponible IS TRUE AND i.estado='activo' AND p.estado='activo') OR (p.id_usuario=$2 AND p.estado='activo') OR $3::boolean)`;
-const ITEM_SQL=`SELECT i.id_item, i.nombre, i.url_origen, p.razon_social AS proveedor,
- CASE WHEN i.id_proveedor=6 AND p.estado='activo' AND r.url_producto=i.url_origen THEN r.urls ELSE NULL END AS urls_referencia,
+const ITEM_SQL=`SELECT i.id_item, i.nombre, i.url_origen, i.id_proveedor, p.razon_social AS proveedor,
+ CASE WHEN p.estado='activo' AND r.url_producto=i.url_origen THEN r.urls ELSE NULL END AS urls_referencia,
  CASE WHEN f.autorizado IS TRUE AND p.estado='activo' AND e.url_producto=i.url_origen THEN e.urls ELSE NULL END AS urls
  FROM public.item_catalogo i JOIN public.proveedor p ON p.id_proveedor=i.id_proveedor
  LEFT JOIN public.catalogo_imagen_fuente f ON f.id_proveedor=i.id_proveedor
@@ -44,8 +44,10 @@ async function manualRaster(row,small,{uploads=path.join(__dirname,'..','uploads
   }catch{return null;}
 }
 function references(row){
- if(!row||!productUrl(row.url_origen,6))return [];
- return normalizeCandidates(row.urls_referencia,6,row.url_origen);
+ if(!row)return [];
+ const source = row.id_proveedor;
+ if(!referenceEnabled(source)||!productUrl(row.url_origen,source))return [];
+ return normalizeCandidates(row.urls_referencia,source,row.url_origen);
 }
 function send(res,bytes){res.set({'Content-Type':'image/webp','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'inline'});return res.send(bytes);}
 function createHandlers({db=pool,renderManual=manualRaster}={}){

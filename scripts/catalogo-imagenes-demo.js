@@ -34,13 +34,24 @@ async function discoverExisting(context,id,product){
  }finally{await page.close();}
 }
 function allowImageDiscoveryRequest(req,id){
- return !!service.trustedUrl(req.url(),id)&&['GET','HEAD'].includes(req.method())&&
+ const url=service.trustedUrl(req.url(),id);
+ if(!url)return false;
+ // The SPA reads one public product through this exact JSON POST.
+ if(id===5&&req.method()==='POST'&&url.pathname==='/single-product/product'&&!url.search&&
+    ['xhr','fetch'].includes(req.resourceType())){
+   try{
+     const product=service.productUrl(req.frame().url(),id);
+     const body=req.postDataJSON();
+     return !!product&&Object.keys(body).length===1&&body.id===new URL(product).searchParams.get('id');
+   }catch{return false;}
+ }
+ return ['GET','HEAD'].includes(req.method())&&
  !['image','media','font'].includes(req.resourceType())&&!service.imageUrl(req.url(),id);
 }
-async function refresh(c,{force=false,copies=false,chromium,checkHost=service.publicAddress,delay=ms=>new Promise(r=>setTimeout(r,ms)),limit=Infinity}={}){
+async function refresh(c,{force=false,copies=false,chromium,checkHost=service.publicAddress,delay=ms=>new Promise(r=>setTimeout(r,ms)),limit=Infinity,sourceIds=[6]}={}){
  const results=[];let browser;
  try{
-  for(const id of [6]){
+  for(const id of sourceIds){
    const s=service.sourceFor(id);
    if(copies&&!await service.permitted(c,id)){results.push({proveedor:s.name,estado:'sin_autorizacion_copias'});continue;}
    if(!service.referenceEnabled(id))continue;
@@ -92,10 +103,11 @@ async function run(args){
  const c=connect(Client,cfg);try{await c.connect();await identity(c,cfg);if(args[0]==='estado'){
    const {rows}=await c.query(`SELECT p.id_proveedor,p.razon_social,COALESCE(f.autorizado,false) AS autorizado,COUNT(i.id_item)::int AS productos,COUNT(e.id_item)::int AS con_copia_local,COUNT(r.id_item)::int AS con_url_referencia FROM public.proveedor p LEFT JOIN public.catalogo_imagen_fuente f ON f.id_proveedor=p.id_proveedor LEFT JOIN public.item_catalogo i ON i.id_proveedor=p.id_proveedor AND i.estado='activo' AND i.url_origen IS NOT NULL LEFT JOIN public.catalogo_imagen_externa e ON e.id_item=i.id_item AND e.url_producto=i.url_origen LEFT JOIN public.catalogo_imagen_referencia r ON r.id_item=i.id_item AND r.url_producto=i.url_origen WHERE p.id_proveedor IN (5,6) GROUP BY p.id_proveedor,p.razon_social,f.autorizado ORDER BY p.id_proveedor`);console.log(JSON.stringify(rows,null,2));return;
  }
- if(!['recuperar','recuperar-copias'].includes(args[0])||args.slice(1).some(a=>!['--actualizar','--muestra','--caldas'].includes(a)))throw Error('Operacion de imagenes no reconocida.');
+ if(!['recuperar','recuperar-copias'].includes(args[0])||args.slice(1).some(a=>!['--actualizar','--muestra','--caldas','--pipa'].includes(a))||
+    (args.includes('--pipa')&&(args.includes('--caldas')||args[0]==='recuperar-copias')))throw Error('Operacion de imagenes no reconocida.');
  if(!(await c.query('SELECT pg_try_advisory_lock($1) AS ok',[service.LOCK])).rows[0]?.ok)throw Error('Ya hay una sincronizacion de catalogo. Intenta despues de finalizarla.');
  try{const active=(await c.query("SELECT 1 FROM public.catalogo_sincronizacion WHERE estado IN ('pendiente','procesando') LIMIT 1")).rowCount;if(active)throw Error('Existe una sincronizacion pendiente o procesando. Finalizala antes de recuperar imagenes.');
- const r=await refresh(c,{force:args.includes('--actualizar'),copies:args[0]==='recuperar-copias',limit:args.includes('--muestra')?3:Infinity});console.log('RESULTADO IMAGENES ('+(args[0]==='recuperar'?'SOLO URL':'COPIAS AUTORIZADAS')+'): '+JSON.stringify(r));
+ const r=await refresh(c,{sourceIds:args.includes('--pipa')?[5]:[6],force:args.includes('--actualizar'),copies:args[0]==='recuperar-copias',limit:args.includes('--muestra')?3:Infinity});console.log('RESULTADO IMAGENES ('+(args[0]==='recuperar'?'SOLO URL':'COPIAS AUTORIZADAS')+'): '+JSON.stringify(r));
  if(r.some(x=>!['finalizado','sin_pendientes'].includes(x.estado)))throw Error('Recuperacion incompleta; no se eliminaron imagenes previas. Revise el resultado.');
  }finally{await c.query('SELECT pg_advisory_unlock($1)',[service.LOCK]).catch(()=>{});}
  }finally{await c.end().catch(()=>{});}
