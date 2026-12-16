@@ -86,6 +86,8 @@ function identificacionActivo(camposFveIA = []) { return {
         "datos_tecnicos_finanzas_verdes": Object.fromEntries(
           camposFveIA.map(c => [c.codigo, { valor: null, fuente: null, evidencia: null }])
         ),
+        "nombre": "String | null",
+        "tipo": "String | null",
         "marca": "String | null",
         "modelo": "String | null",
         "observacion_ia": "String | null",
@@ -101,6 +103,17 @@ function identificacionActivo(camposFveIA = []) { return {
       },
  
       rules: [
+        `IDENTIFICACION DEL ACTIVO (OBLIGATORIO):
+        nombre: nombre generico del equipo en espanol, empezando por el tipo de equipo
+        (ej. "Nevera vertical de dos puertas", "Aire acondicionado mini split", "Luminaria LED tipo panel").
+        tipo: DEBE ser exactamente una de estas categorias, escrita igual:
+        Neveras y refrigeración, Aires acondicionados, Luminarias, Hornos eléctricos,
+        Lavadoras, Secadoras, Calentadores de agua, Televisores,
+        Microondas y vitrinas calientes, Extractores, Ventiladores, Batidoras y molinos,
+        Sanitarios, Grifería, Reductores de caudal, Lavavajillas industrial.
+        Si el equipo no corresponde a ninguna categoria o no hay evidencia suficiente, devuelve tipo null.
+        Una etiqueta energetica sola permite identificar el tipo solo si indica la clase de equipo.
+        Si no puedes identificar el equipo, explica el motivo en observacion_ia.`,
         `DATOS TECNICOS PARA FINANZAS VERDES (EQUIPO ACTUAL, NO EQUIPO A COMPRAR):
         Completa datos_tecnicos_finanzas_verdes usando SOLO los codigos de
         campos_tecnicos_fve_equipo_actual provistos en contextData.
@@ -1207,5 +1220,5 @@ function leerCrawler() { return fs.readFileSync(path.join(__dirname, 'historico/
 function construirReferencias(contexto) { return PROMPT_REFERENCIAS+'\nCONTEXTO:\n'+JSON.stringify(contexto); }
 function construirCrawler(contexto,docs) { return leerCrawler()+'\nCONTEXTO:\n'+JSON.stringify(contexto)+'\nEVIDENCIA_WEB_RECUPERADA:\n'+JSON.stringify(docs); }
 
-const versiones = Object.freeze({identificacionActivo:'1.0.0',lecturaFactura:'1.2.0',diagnostico:'2.0.0',referencias:'1.0.0',crawler:'1.0.0',formatoEstructurado:'1.0.0'});
+const versiones = Object.freeze({identificacionActivo:'1.1.0',lecturaFactura:'1.2.0',diagnostico:'2.0.0',referencias:'1.0.0',crawler:'1.0.0',formatoEstructurado:'1.0.0'});
 module.exports = {identificacionActivo,lecturaFactura,diagnostico,PROMPT_REFERENCIAS,construirEstructurado,construirReferencias,construirCrawler,leerCrawler,versiones};

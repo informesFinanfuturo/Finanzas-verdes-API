@@ -1065,8 +1065,45 @@ async function analizarActivo(req, res) {
       : null;
 
     // Propuestas de IA separadas de los valores aprobados por el asesor.
+    // FVE_DATOS_TECNICOS_SEGUNDA_PASADA_V1: si el activo llego como "Pendiente de identificar", los campos
+    // tecnicos se calcularon sin categoria (lista vacia). Con la categoria ya
+    // detectada se consulta de nuevo a la IA solo por los datos tecnicos.
+    let datosTecnicosIA = datosIA?.datos_tecnicos_finanzas_verdes;
+    let camposSugerencias = camposFveIA;
+    let analisisTecnicoIA = null;
+    if (tipoPendiente && categoriaDetectada && (!Array.isArray(camposFveIA) || camposFveIA.length === 0)) {
+      const camposCategoria = camposExistentes(clasificarActivo(categoriaDetectada, finalNombre));
+      if (Array.isArray(camposCategoria) && camposCategoria.length > 0) {
+        try {
+          analisisTecnicoIA = await askAIStructured({
+            ...require('../config/prompts/catalogoPrompts').identificacionActivo(camposCategoria),
+            contextData: {
+              campos_tecnicos_fve_equipo_actual: camposCategoria,
+              activo: {
+                nombre: finalNombre,
+                tipo: categoriaDetectada,
+                marca: finalMarca,
+                modelo: finalModelo,
+                cantidad: activo.cantidad,
+                descripcion: finalDescripcion,
+              },
+              facturas_mipyme: facturas,
+            },
+            imagePaths,
+          });
+          datosTecnicosIA = analisisTecnicoIA?.datos_tecnicos_finanzas_verdes;
+          camposSugerencias = camposCategoria;
+        } catch (errTecnico) {
+          // La identificacion ya obtenida se conserva aunque falle esta consulta.
+          console.warn('[FVE-IA-TECNICOS]', JSON.stringify({
+            id_activo: idActivo, etapa: 'SEGUNDA_PASADA_FALLIDA',
+            motivo: errTecnico?.code || errTecnico?.message || 'desconocido',
+          }));
+        }
+      }
+    }
     const sugerenciasVerdesIA = normalizarSugerenciasIA(
-      datosIA?.datos_tecnicos_finanzas_verdes, camposFveIA
+      datosTecnicosIA, camposSugerencias
     );
     const anteriorIA = datosExistentesLimpios.fve_sugerencias_ia;
     const historialIA = Array.isArray(datosExistentesLimpios.fve_historial_sugerencias_ia) ? datosExistentesLimpios.fve_historial_sugerencias_ia : [];
@@ -1124,6 +1161,7 @@ async function analizarActivo(req, res) {
       imagenes_enviadas: imagePaths.length,
       imagenes_no_disponibles: imagenesNoDisponibles,
       analisis_ia: datosIA,
+      analisis_ia_tecnico: analisisTecnicoIA,
       datos_finales_guardados: {
         nombre: finalNombre,
         tipo: finalTipo,
